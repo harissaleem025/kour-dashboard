@@ -1411,7 +1411,11 @@ body:not(.kour-authenticated) #kour-sidebar,body:not(.kour-authenticated) #kour-
                         </div>
                         <div>
                             <label class="block text-[11px] font-bold text-slate-700 mb-1">Buyer / Brand *</label>
-                            <input type="text" id="sample-buyer" required placeholder="e.g. Market / Zara" class="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-2 focus:ring-indigo-500">
+                            <select id="sample-buyer-select" required onchange="handleSampleBuyerSelectionChange()" class="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-2 focus:ring-indigo-500">
+                                <option value="">Select existing buyer…</option>
+                            </select>
+                            <input type="text" id="sample-buyer-custom" placeholder="Enter new buyer / brand name" class="hidden mt-2 w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-2 focus:ring-indigo-500" autocomplete="off">
+                            <p class="text-[9px] text-slate-500 mt-1">Uses the same Buyer / Brand directory as Production.</p>
                         </div>
                         <div>
                             <label class="block text-[11px] font-bold text-slate-700 mb-1">Season / Collection</label>
@@ -4602,8 +4606,50 @@ function testFabricInventory() {
         function getSampleStatusValue(){const s=document.getElementById('sample-status'),c=document.getElementById('sample-custom-status');return s&&s.value==='__NEW_CUSTOM__'?String(c?.value||'').trim():String(s?.value||'').trim();}
         function populateSampleCustomStatuses(current){const s=document.getElementById('sample-status');if(!s)return;const defaults=['In Development','Pending Comments','Revision Requested','Approved','Rejected'];const custom=[...new Set((samples||[]).map(x=>String(x.status||'').trim()).filter(x=>x&&!defaults.includes(x)))];const all=[...defaults,...custom];const existing=String(current||'').trim();s.innerHTML=all.map(v=>`<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('')+'<option value="__NEW_CUSTOM__">+ Add Custom Status...</option>';if(existing&&all.includes(existing))s.value=existing;else if(existing){s.value='__NEW_CUSTOM__';const c=document.getElementById('sample-custom-status');if(c)c.value=existing;}else s.value=defaults[0];toggleCustomSampleStatus(s.value);}
 
+        function populateSampleBuyerOptions(selectedBuyer = '') {
+            const select = document.getElementById('sample-buyer-select');
+            const custom = document.getElementById('sample-buyer-custom');
+            if (!select) return;
+            const wanted = String(selectedBuyer || '').trim();
+            const buyers = getBuyerDirectory();
+            const match = buyers.find(b => b.toLocaleLowerCase() === wanted.toLocaleLowerCase());
+            const options = buyers.slice();
+            if (wanted && !match) options.push(wanted);
+            options.sort((a,b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+            select.innerHTML = '<option value="">Select existing buyer…</option>';
+            options.forEach(buyer => {
+                const opt = document.createElement('option');
+                opt.value = buyer;
+                opt.textContent = buyer + (wanted && !match && buyer.toLocaleLowerCase() === wanted.toLocaleLowerCase() ? ' (historical sample)' : '');
+                select.appendChild(opt);
+            });
+            const add = document.createElement('option');
+            add.value = '__NEW_BUYER__';
+            add.textContent = '＋ Add a new buyer…';
+            select.appendChild(add);
+            select.value = match || (wanted ? wanted : '');
+            if (custom) { custom.value = ''; custom.classList.add('hidden'); custom.required = false; }
+        }
+
+        function handleSampleBuyerSelectionChange() {
+            const select = document.getElementById('sample-buyer-select');
+            const custom = document.getElementById('sample-buyer-custom');
+            if (!select || !custom) return;
+            const isNew = select.value === '__NEW_BUYER__';
+            custom.classList.toggle('hidden', !isNew);
+            custom.required = isNew;
+            if (isNew) custom.focus(); else custom.value = '';
+        }
+
+        function getSampleBuyerValue() {
+            const select = document.getElementById('sample-buyer-select');
+            const custom = document.getElementById('sample-buyer-custom');
+            return select?.value === '__NEW_BUYER__' ? String(custom?.value || '').trim() : String(select?.value || '').trim();
+        }
+
         function openSampleModal(sampleId = null) {
             document.getElementById('sample-form').reset();
+            populateSampleBuyerOptions('');
             currentSampleImages = [];
             currentRevisions = [];
             populateSampleCustomStatuses('');
@@ -4615,7 +4661,7 @@ function testFabricInventory() {
                     document.getElementById('form-sample-id').value = smp.id;
                     document.getElementById('sample-ref-no').value = smp.sampleRefNo;
                     document.getElementById('sample-style-name').value = smp.styleName;
-                    document.getElementById('sample-buyer').value = smp.buyer;
+                    populateSampleBuyerOptions(smp.buyer);
                     document.getElementById('sample-season').value = smp.season || '';
                     document.getElementById('sample-type').value = smp.sampleType;
                     populateSampleCustomStatuses(smp.status);
@@ -4686,7 +4732,7 @@ function testFabricInventory() {
                 id: sampleId || `smp_${Date.now()}`,
                 sampleRefNo: document.getElementById('sample-ref-no').value,
                 styleName: document.getElementById('sample-style-name').value,
-                buyer: document.getElementById('sample-buyer').value,
+                buyer: getSampleBuyerValue(),
                 season: document.getElementById('sample-season').value,
                 sampleType: document.getElementById('sample-type').value,
                 status: getSampleStatusValue(),
@@ -4704,6 +4750,12 @@ function testFabricInventory() {
                 specCode: existingSample?.specCode || '',
                 specVersion: existingSample?.specVersion || ''
             };
+
+            if (!sampleObj.buyer) { showAlert('Please select or enter a Buyer / Brand.', true); return; }
+            const buyerDirectory = getBuyerDirectory();
+            if (!buyerDirectory.some(b => b.toLocaleLowerCase() === sampleObj.buyer.toLocaleLowerCase())) {
+                saveBuyerDirectory([...buyerDirectory, sampleObj.buyer]);
+            }
 
             if (existingIdx >= 0) {
                 samples[existingIdx] = sampleObj;
