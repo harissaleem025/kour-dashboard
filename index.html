@@ -7780,7 +7780,14 @@ window.addEventListener('resize',()=>{
   <div class="border-t pt-3"><div class="text-xs font-black mb-2">Existing accounts</div><div id="kour-staff-list" class="space-y-2 text-xs"></div></div>
  </div>
 </div>
-
+<div id="kour-presence-panel" class="fixed inset-0 z-[99991] bg-slate-950/60 hidden items-center justify-center p-3" style="display:none">
+ <div class="bg-white w-full max-w-3xl max-h-[90vh] overflow-auto rounded-2xl p-5 shadow-2xl">
+  <div class="flex items-center justify-between gap-3 border-b pb-3"><div><h2 class="font-black text-lg">User Activity</h2><p class="text-xs text-slate-500">Live session status · Online means a heartbeat was received within 90 seconds</p></div><div class="flex gap-2"><button onclick="kourRefreshPresence()" class="border rounded-lg px-3 py-2 text-xs font-bold">Refresh</button><button onclick="kourClosePresence()" class="border rounded-lg px-3 py-2 text-xs">Close</button></div></div>
+  <div id="kour-presence-summary" class="grid grid-cols-2 gap-3 py-4"><div class="rounded-xl bg-emerald-50 p-3"><div class="text-xs text-emerald-700">Online</div><div id="kour-presence-online" class="text-2xl font-black text-emerald-800">—</div></div><div class="rounded-xl bg-slate-100 p-3"><div class="text-xs text-slate-600">Offline</div><div id="kour-presence-offline" class="text-2xl font-black text-slate-800">—</div></div></div>
+  <div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead><tr class="border-b bg-slate-50"><th class="p-2">User</th><th class="p-2">Username</th><th class="p-2">Role</th><th class="p-2">Status</th><th class="p-2">Last Active</th></tr></thead><tbody id="kour-presence-rows"><tr><td colspan="5" class="p-5 text-center text-slate-400">Loading activity…</td></tr></tbody></table></div>
+  <p id="kour-presence-updated" class="text-[10px] text-slate-400 mt-3">Refreshes automatically every 30 seconds while this panel is open.</p>
+ </div>
+</div>
 
 
 
@@ -7797,8 +7804,10 @@ window.addEventListener('resize',()=>{
  function armKourIdleLogout(){clearKourIdleLogout();if(!authToken||!currentUser)return;kourIdleLogoutTimer=setTimeout(()=>{alert('You were logged out after 30 minutes of inactivity.');window.kourLogout();},KOUR_IDLE_LOGOUT_MS);}
  function kourRegisterActivity(){if(authToken&&currentUser)armKourIdleLogout();}
  ['pointerdown','keydown','mousemove','scroll','touchstart','click'].forEach(ev=>window.addEventListener(ev,kourRegisterActivity,{passive:true}));
- window.addEventListener('storage',e=>{if(e.key===AUTH_TOKEN_KEY&&e.newValue===null){authToken='';currentUser=null;showLogin();}});
+ window.addEventListener('storage',e=>{if(e.key===AUTH_TOKEN_KEY&&e.newValue===null){authToken='';currentUser=null;kourStopPresence();showLogin();}});
  let currentUser=null;
+ let kourPresenceTimer=null;
+ let kourPresencePanelTimer=null;
  const originalInitAutoSync=window.initKourAutoSync;
  window.__kourOriginalInitAutoSync=originalInitAutoSync;
  window.initKourAutoSync=function(){if(authToken && typeof originalInitAutoSync==='function')return originalInitAutoSync();if(typeof stopKourAutoSync==='function')stopKourAutoSync();};
@@ -7853,11 +7862,16 @@ window.addEventListener('resize',()=>{
  };
  function message(t,isError=true){const el=document.getElementById('kour-auth-message');if(el){el.textContent=t||'';el.className='text-xs mt-4 '+(isError?'text-red-700':'text-emerald-700');}}
  function showLogin(){document.body.classList.remove('kour-authenticated');document.getElementById('kour-auth-screen').classList.remove('kour-auth-hidden');}
+ async function kourSendPresence(){if(!authToken||!currentUser)return;try{await post('USER_PRESENCE_PING',{});}catch(e){console.warn('KOUR presence heartbeat failed',e);}}
+ function kourStartPresence(){if(kourPresenceTimer)clearInterval(kourPresenceTimer);kourSendPresence();kourPresenceTimer=setInterval(()=>{if(document.visibilityState==='visible')kourSendPresence();},30000);}
+ function kourStopPresence(){if(kourPresenceTimer)clearInterval(kourPresenceTimer);kourPresenceTimer=null;if(kourPresencePanelTimer)clearInterval(kourPresencePanelTimer);kourPresencePanelTimer=null;}
  function enter(user,token){
    authToken=token;currentUser=user;window.kourCurrentUser=user;sessionStorage.setItem(AUTH_TOKEN_KEY,token);sessionStorage.setItem(AUTH_USER_KEY,JSON.stringify(user));armKourIdleLogout();
    document.body.classList.add('kour-authenticated');document.getElementById('kour-auth-screen').classList.add('kour-auth-hidden');
    const label=document.getElementById('kour-user-label');if(label)label.textContent=(user.name||user.username)+' · '+user.role;
    const adminBtn=document.getElementById('kour-manage-users-btn');if(adminBtn)adminBtn.classList.toggle('hidden',user.role!=='Admin');
+   const activityBtn=document.getElementById('kour-user-activity-btn');if(activityBtn)activityBtn.classList.toggle('hidden',user.role!=='Admin');
+   kourStartPresence();
    // Auto-sync initializer already schedules the first refresh; avoid a duplicate full sync on login.
    if(window.__kourOriginalInitAutoSync)window.__kourOriginalInitAutoSync();
  }
@@ -7895,9 +7909,12 @@ window.addEventListener('resize',()=>{
    try{const out=await post('CHANGE_PASSWORD',{currentPassword,newPassword});if(out.status!=='SUCCESS')throw new Error(out.message||'Password change failed.');alert('Your password has been changed successfully.');}
    catch(e){alert(e.message||'Could not change password.');}
  };
- window.kourLogout=async function(){clearKourIdleLogout();try{await post('LOGOUT',{});}catch(e){}authToken='';currentUser=null;sessionStorage.removeItem(AUTH_TOKEN_KEY);sessionStorage.removeItem(AUTH_USER_KEY);location.reload();};
+ window.kourLogout=async function(){clearKourIdleLogout();kourStopPresence();try{await post('LOGOUT',{});}catch(e){}authToken='';currentUser=null;sessionStorage.removeItem(AUTH_TOKEN_KEY);sessionStorage.removeItem(AUTH_USER_KEY);location.reload();};
  window.kourOpenAccounts=async function(){if(!currentUser||currentUser.role!=='Admin')return;document.getElementById('kour-account-panel').classList.add('open');renderPermissions();await loadUsers();};
  window.kourCloseAccounts=()=>document.getElementById('kour-account-panel').classList.remove('open');
+ window.kourOpenPresence=async function(){if(!currentUser||currentUser.role!=='Admin')return;const panel=document.getElementById('kour-presence-panel');panel.classList.remove('hidden');panel.style.display='flex';await window.kourRefreshPresence();if(kourPresencePanelTimer)clearInterval(kourPresencePanelTimer);kourPresencePanelTimer=setInterval(()=>{if(panel.style.display!=='none')window.kourRefreshPresence();},30000);};
+ window.kourClosePresence=function(){const panel=document.getElementById('kour-presence-panel');panel.style.display='none';panel.classList.add('hidden');if(kourPresencePanelTimer)clearInterval(kourPresencePanelTimer);kourPresencePanelTimer=null;};
+ window.kourRefreshPresence=async function(){if(!currentUser||currentUser.role!=='Admin')return;const body=document.getElementById('kour-presence-rows');try{const out=await post('ADMIN_USER_PRESENCE_GET',{});if(out.status!=='SUCCESS')throw new Error(out.message||'Could not load user activity.');const users=out.users||[];const online=users.filter(u=>u.status==='Online').length;document.getElementById('kour-presence-online').textContent=online;document.getElementById('kour-presence-offline').textContent=users.length-online;body.innerHTML=users.length?users.map(u=>`<tr class="border-b"><td class="p-2 font-semibold">${escapeHtml(u.name||u.username)}</td><td class="p-2">${escapeHtml(u.username)}</td><td class="p-2">${escapeHtml(u.role)}</td><td class="p-2"><span class="inline-flex items-center gap-1 rounded-full px-2 py-1 font-bold ${u.status==='Online'?'bg-emerald-100 text-emerald-800':'bg-slate-100 text-slate-600'}"><span class="w-1.5 h-1.5 rounded-full ${u.status==='Online'?'bg-emerald-500':'bg-slate-400'}"></span>${u.status}</span></td><td class="p-2 whitespace-nowrap">${u.lastSeen?new Date(Number(u.lastSeen)).toLocaleString():'—'}</td></tr>`).join(''):'<tr><td colspan="5" class="p-5 text-center text-slate-400">No user sessions have reported activity yet. Users will appear after they sign in and send their first heartbeat.</td></tr>';document.getElementById('kour-presence-updated').textContent='Last refreshed: '+new Date().toLocaleTimeString()+' · Online threshold: '+(out.onlineWindowSeconds||90)+' seconds';}catch(e){body.innerHTML=`<tr><td colspan="5" class="p-5 text-center text-rose-600">${escapeHtml(e.message||'Could not load user activity.')}</td></tr>`;}};
  function renderPermissions(){
   document.getElementById('kour-permission-list').innerHTML=perms.map(([v,l])=>`<label class="flex items-center gap-2 border rounded-lg p-2 font-medium"><input type="checkbox" value="${v}" class="kour-permission-check"> ${l}</label>`).join('');
  }
@@ -7914,7 +7931,7 @@ window.addEventListener('resize',()=>{
  document.getElementById('kour-staff-form').addEventListener('submit',async e=>{e.preventDefault();const data={currentUsername:document.getElementById('kour-staff-current-username').value, name:document.getElementById('kour-staff-name').value,username:document.getElementById('kour-staff-username').value,role:document.getElementById('kour-account-role').value,password:document.getElementById('kour-staff-password').value,permissions:Array.from(document.querySelectorAll('.kour-permission-check:checked')).map(c=>c.value)};try{const out=await post('ADMIN_USER_SAVE',data);if(out.status!=='SUCCESS')throw new Error(out.message);const selfChanged=data.currentUsername&&currentUser&&data.currentUsername.toLowerCase()===currentUser.username.toLowerCase()&&(data.username.toLowerCase()!==data.currentUsername.toLowerCase()||!!data.password||data.role!=='Admin');window.kourUsers=out.users||[];kourResetStaffForm();await loadUsers();alert('Account saved successfully.'+(selfChanged?' Your account details changed. Please log in again.':''));if(selfChanged)await window.kourLogout();}catch(err){alert(err.message||'Could not save account.');}});
  document.addEventListener('DOMContentLoaded',async()=>{
    const toolbar=document.querySelector('.kour-topbar>div');
-   if(toolbar){const box=document.createElement('div');box.className='flex items-center gap-2';box.innerHTML='<span id="kour-user-label" class="hidden sm:inline text-[10px] text-amber-100"></span><button id="kour-manage-users-btn" class="hidden bg-white/10 border border-white/20 rounded-lg px-2 py-1.5 text-[10px] font-bold" onclick="kourOpenAccounts()">Account Management</button><button class="bg-white/10 border border-white/20 rounded-lg px-2 py-1.5 text-[10px] font-bold" onclick="kourChangePassword()">Change Password</button><button class="bg-white/10 border border-white/20 rounded-lg px-2 py-1.5 text-[10px] font-bold" onclick="kourLogout()">Logout</button>';toolbar.appendChild(box);}
+   if(toolbar){const box=document.createElement('div');box.className='flex items-center gap-2';box.innerHTML='<span id="kour-user-label" class="hidden sm:inline text-[10px] text-amber-100"></span><button id="kour-manage-users-btn" class="hidden bg-white/10 border border-white/20 rounded-lg px-2 py-1.5 text-[10px] font-bold" onclick="kourOpenAccounts()">Account Management</button><button id="kour-user-activity-btn" class="hidden bg-white/10 border border-white/20 rounded-lg px-2 py-1.5 text-[10px] font-bold" onclick="kourOpenPresence()">User Activity</button><button class="bg-white/10 border border-white/20 rounded-lg px-2 py-1.5 text-[10px] font-bold" onclick="kourChangePassword()">Change Password</button><button class="bg-white/10 border border-white/20 rounded-lg px-2 py-1.5 text-[10px] font-bold" onclick="kourLogout()">Logout</button>';toolbar.appendChild(box);}
    const ok=await checkSession();
    if(!ok){
      showLogin();
