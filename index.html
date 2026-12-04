@@ -4706,7 +4706,7 @@ function testFabricInventory() {
             }
         }
 
-        function handleSampleSubmit(e) {
+        async function handleSampleSubmit(e) {
             e.preventDefault();
             const sampleId = document.getElementById('form-sample-id').value;
 
@@ -4752,9 +4752,39 @@ function testFabricInventory() {
             };
 
             if (!sampleObj.buyer) { showAlert('Please select or enter a Buyer / Brand.', true); return; }
-            const buyerDirectory = getBuyerDirectory();
-            if (!buyerDirectory.some(b => b.toLocaleLowerCase() === sampleObj.buyer.toLocaleLowerCase())) {
-                saveBuyerDirectory([...buyerDirectory, sampleObj.buyer]);
+
+            // Keep Sample Tech Record and Customer Directory linked. A buyer typed
+            // here is created as a customer profile if it does not already exist.
+            // This uses the existing authenticated Customer API; no new sheet or
+            // Apps Script action is required.
+            try {
+                if (typeof window.kourCustomerLoad === 'function') {
+                    await window.kourCustomerLoad(true);
+                }
+                let customerId = (typeof window.kourCustomerIdForName === 'function')
+                    ? (window.kourCustomerIdForName(sampleObj.buyer) || '') : '';
+                if (!customerId) {
+                    if (typeof window.kourApi !== 'function') {
+                        throw new Error('Please log in and connect Google Sheets before adding a new buyer to Customer Directory.');
+                    }
+                    const customerResult = await window.kourApi('CUSTOMER_UPSERT', {
+                        customerId: '', name: sampleObj.buyer, contact: '', phone: '',
+                        email: '', country: '', city: '', address: '', notes: 'Created from Sample Tech Record', status: 'Active'
+                    });
+                    if (!customerResult || customerResult.status !== 'SUCCESS' || !customerResult.customer) {
+                        throw new Error(customerResult && customerResult.message ? customerResult.message : 'Could not create the buyer in Customer Directory.');
+                    }
+                    customerId = customerResult.customer.customerId || '';
+                }
+                sampleObj.customerId = customerId;
+                const buyerDirectory = getBuyerDirectory();
+                if (!buyerDirectory.some(b => b.toLocaleLowerCase() === sampleObj.buyer.toLocaleLowerCase())) {
+                    saveBuyerDirectory([...buyerDirectory, sampleObj.buyer]);
+                }
+                if (typeof window.kourCustomerLoad === 'function') await window.kourCustomerLoad(true);
+            } catch (customerError) {
+                showAlert('Buyer / Brand was not added to Customer Directory, so the sample was not saved. ' + (customerError.message || customerError), true);
+                return;
             }
 
             if (existingIdx >= 0) {
