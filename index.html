@@ -2689,16 +2689,13 @@ function handleSamples_(action, item) {
       i--
     ) {
 
+      // Update only the exact sample record. Sample Ref No. is not unique:
+      // multiple independent samples may share the same ref and style.
       var sameId =
         String(data[i][0]) ===
         String(item.id || &#x27;&#x27;);
 
-      var sameRef =
-        String(data[i][1]) ===
-        String(item.sampleRefNo || &#x27;&#x27;);
-
-
-      if (sameId || sameRef) {
+      if (sameId) {
         sheet.deleteRow(i + 1);
       }
     }
