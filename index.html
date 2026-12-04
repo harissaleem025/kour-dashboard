@@ -384,7 +384,7 @@ body:not(.kour-authenticated) #kour-sidebar,body:not(.kour-authenticated) #kour-
                 <div>
                   <div class="fi-step"><span>02</span><b>Fabric Details</b><em>Material identification</em></div>
                   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-3">
-                    <div><label class="fi-label">Fabric Type</label><input id="fabric-type" class="fi-input" placeholder="Jersey / Rib / Fleece..."></div>
+                    <div><label class="fi-label">Fabric Type</label><select id="fabric-type" class="fi-input" onchange="handleFabricTypeChange(this)"><option value="">Select Fabric Type</option><option value="Interlock">Interlock</option><option value="Jersey">Jersey</option><option value="Rib">Rib</option><option value="Fleece">Fleece</option><option value="French Terry">French Terry</option><option value="Pique">Pique</option><option value="Thermal">Thermal</option><option value="Other">Other</option><option value="__add_custom__">＋ Add Custom Fabric Type</option></select></div>
                     <div><label class="fi-label">Fabric Quality</label><input id="fabric-quality" class="fi-input" placeholder="Quality / construction"></div>
                     <div><label class="fi-label">GSM</label><input id="fabric-gsm" type="number" min="0" step="0.01" class="fi-input" placeholder="180"></div>
                     <div><label class="fi-label">Color</label><input id="fabric-color" class="fi-input" placeholder="Black"></div>
@@ -3627,6 +3627,9 @@ function testFabricInventory() {
             if (storedProductionEntries) { try { productionEntries = JSON.parse(storedProductionEntries) || []; } catch(e) { productionEntries = []; } }
             const storedFabricInventory = localStorage.getItem('kour_fabric_inventory');
             if (storedFabricInventory) { try { fabricInventory = JSON.parse(storedFabricInventory) || []; } catch(e) { fabricInventory = []; } }
+            refreshFabricTypeOptions();
+            const fabricTypeSelect=document.getElementById('fabric-type');
+            if(fabricTypeSelect)fabricTypeSelect.addEventListener('change',()=>{if(fabricTypeSelect.value!=='__add_custom__')fabricTypeSelect.dataset.previousValue=fabricTypeSelect.value;});
 
             const storedSamples = localStorage.getItem('apparel_samples');
             if (storedSamples) {
@@ -6837,8 +6840,65 @@ function testFabricInventory() {
         function openFabricImageViewer(url,title){if(!url)return;let m=document.getElementById('fabric-image-viewer');if(!m){m=document.createElement('div');m.id='fabric-image-viewer';m.className='fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center p-4';m.innerHTML='<div class="relative max-w-5xl max-h-[95vh] bg-white rounded-xl p-3 shadow-2xl"><button type="button" onclick="closeFabricImageViewer()" class="absolute -top-3 -right-3 w-9 h-9 rounded-full bg-white text-slate-800 shadow font-black text-lg">×</button><div id="fabric-image-viewer-title" class="text-xs font-bold text-slate-700 mb-2"></div><img id="fabric-image-viewer-img" class="max-w-[90vw] max-h-[82vh] object-contain rounded-lg border" alt="Fabric document preview"></div>';m.addEventListener('click',e=>{if(e.target===m)closeFabricImageViewer();});document.body.appendChild(m);}document.getElementById('fabric-image-viewer-title').textContent=title||'Document Preview';document.getElementById('fabric-image-viewer-img').src=url;m.classList.remove('hidden');}
         function closeFabricImageViewer(){const m=document.getElementById('fabric-image-viewer');if(m)m.classList.add('hidden');}
         function fabricEntryDisplayRef(x){return x&&x.orderNo?String(x.orderNo):'Fabric Receipt';}
+        // Keep common spelling/case variants under one reporting category.
+        function normalizeFabricType(value){
+          const raw=String(value??'').trim();
+          if(!raw)return '';
+          const key=raw.toLowerCase().replace(/[\s_-]+/g,'');
+          if(key.includes('interlock')||key.includes('interlook'))return 'Interlock';
+          const known={'jersey':'Jersey','rib':'Rib','fleece':'Fleece','frenchterry':'French Terry','pique':'Pique','thermal':'Thermal','other':'Other'};
+          return known[key]||raw.replace(/\s+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
+        }
+        const FABRIC_CUSTOM_TYPES_KEY='kour_fabric_custom_types';
+        function getCustomFabricTypes(){
+          try{return JSON.parse(localStorage.getItem(FABRIC_CUSTOM_TYPES_KEY)||'[]').map(normalizeFabricType).filter(Boolean);}catch(e){return [];}
+        }
+        function saveCustomFabricTypes(items){
+          const clean=[...new Set((items||[]).map(normalizeFabricType).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+          try{localStorage.setItem(FABRIC_CUSTOM_TYPES_KEY,JSON.stringify(clean));}catch(e){console.warn('Could not save custom fabric types',e);}
+          return clean;
+        }
+        function refreshFabricTypeOptions(selectedValue=''){
+          const el=document.getElementById('fabric-type');if(!el)return;
+          const selected=normalizeFabricType(selectedValue||el.value);
+          const standard=['Interlock','Jersey','Rib','Fleece','French Terry','Pique','Thermal','Other'];
+          const fromRecords=(Array.isArray(fabricInventory)?fabricInventory:[]).map(x=>normalizeFabricType(x.fabricType)).filter(Boolean);
+          const all=[...new Set([...standard,...getCustomFabricTypes(),...fromRecords])].sort((a,b)=>{
+            const ai=standard.indexOf(a),bi=standard.indexOf(b);
+            if(ai>=0||bi>=0)return (ai<0?999:ai)-(bi<0?999:bi);
+            return a.localeCompare(b);
+          });
+          el.innerHTML='<option value="">Select Fabric Type</option>'+all.map(v=>'<option value="'+fabricReportEsc(v)+'">'+fabricReportEsc(v)+'</option>').join('')+'<option value="__add_custom__">＋ Add Custom Fabric Type</option>';
+          if(selected && all.includes(selected))el.value=selected;
+        }
+        function handleFabricTypeChange(el){
+          if(!el)return;
+          if(el.value!=='__add_custom__')return;
+          const previous=el.dataset.previousValue||'';
+          const entered=prompt('Enter new fabric type:');
+          const name=normalizeFabricType(entered);
+          if(!name){el.value=previous;return;}
+          const exists=[...el.options].some(o=>o.value===name);
+          if(!exists){
+            const custom=saveCustomFabricTypes([...getCustomFabricTypes(),name]);
+            refreshFabricTypeOptions(name);
+            el.dataset.previousValue=name;
+            if(typeof showAlert==='function')showAlert('Custom fabric type "'+name+'" added successfully.');
+          }else{
+            el.value=name;
+            el.dataset.previousValue=name;
+            if(typeof showAlert==='function')showAlert('This fabric type already exists.');
+          }
+        }
+        function setFabricTypeField(value){
+          const el=document.getElementById('fabric-type');if(!el)return;
+          const normalized=normalizeFabricType(value);
+          refreshFabricTypeOptions(normalized);
+          el.value=normalized;
+          el.dataset.previousValue=normalized;
+        }
         function fabricPayloadFromForm(challanJSON,fidJSON){
-          return {sheetRow:Number(editingFabricEntryId||0),fabricId:String(document.getElementById('fabric-id-display')?.value||'').trim(),date:document.getElementById('fabric-date').value||kourLocalTodayISO(),srqNo:document.getElementById('fabric-srq-no').value.trim(),orderNo:document.getElementById('fabric-order').value.trim(),supplier:document.getElementById('fabric-supplier').value.trim(),fabricType:document.getElementById('fabric-type').value.trim(),fabricQuality:document.getElementById('fabric-quality').value.trim(),gsm:Number(document.getElementById('fabric-gsm').value||0),color:document.getElementById('fabric-color').value.trim(),colorCode:document.getElementById('fabric-color-code').value.trim(),rollCount:Math.max(0,Math.floor(Number(document.getElementById('fabric-roll-count')?.value||0))),receivedWeight:Number(document.getElementById('fabric-received').value||0),unit:document.getElementById('fabric-unit').value,cuttingUsed:Number(document.getElementById('fabric-used').value||0),balance:fabricBalance(),warehouse:document.getElementById('fabric-warehouse').value.trim(),zone:document.getElementById('fabric-zone').value.trim(),rackNo:document.getElementById('fabric-rack').value.trim(),shelfNo:document.getElementById('fabric-shelf').value.trim(),binPosition:document.getElementById('fabric-bin').value.trim(),status:document.getElementById('fabric-status').value,remarks:document.getElementById('fabric-remarks').value.trim(),physicalChallanImageJSON:challanJSON||'',fidReportImageJSON:fidJSON||'',challanNo:document.getElementById('fabric-challan-no').value.trim()};
+          return {sheetRow:Number(editingFabricEntryId||0),fabricId:String(document.getElementById('fabric-id-display')?.value||'').trim(),date:document.getElementById('fabric-date').value||kourLocalTodayISO(),srqNo:document.getElementById('fabric-srq-no').value.trim(),orderNo:document.getElementById('fabric-order').value.trim(),supplier:document.getElementById('fabric-supplier').value.trim(),fabricType:normalizeFabricType(document.getElementById('fabric-type').value),fabricQuality:document.getElementById('fabric-quality').value.trim(),gsm:Number(document.getElementById('fabric-gsm').value||0),color:document.getElementById('fabric-color').value.trim(),colorCode:document.getElementById('fabric-color-code').value.trim(),rollCount:Math.max(0,Math.floor(Number(document.getElementById('fabric-roll-count')?.value||0))),receivedWeight:Number(document.getElementById('fabric-received').value||0),unit:document.getElementById('fabric-unit').value,cuttingUsed:Number(document.getElementById('fabric-used').value||0),balance:fabricBalance(),warehouse:document.getElementById('fabric-warehouse').value.trim(),zone:document.getElementById('fabric-zone').value.trim(),rackNo:document.getElementById('fabric-rack').value.trim(),shelfNo:document.getElementById('fabric-shelf').value.trim(),binPosition:document.getElementById('fabric-bin').value.trim(),status:document.getElementById('fabric-status').value,remarks:document.getElementById('fabric-remarks').value.trim(),physicalChallanImageJSON:challanJSON||'',fidReportImageJSON:fidJSON||'',challanNo:document.getElementById('fabric-challan-no').value.trim()};
         }
         async function saveFabricInventoryEntry(ev){
           if(ev)ev.preventDefault();
@@ -6875,7 +6935,7 @@ function testFabricInventory() {
           }catch(e){console.error('Fabric save error:',e);showAlert('Could not save fabric inventory: '+(e?.message||e),true);}finally{if(saveBtn){saveBtn.disabled=false;saveBtn.innerHTML=oldBtn||'<i class="fa-solid fa-floppy-disk mr-1"></i> Save Fabric';}}
         }
         function resetFabricForm(){editingFabricEntryId=null;const ids=['fabric-date','fabric-srq-no','fabric-order','fabric-supplier','fabric-challan-no','fabric-type','fabric-quality','fabric-gsm','fabric-color','fabric-color-code','fabric-roll-count','fabric-received','fabric-used','fabric-warehouse','fabric-zone','fabric-rack','fabric-shelf','fabric-bin','fabric-remarks'];ids.forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});document.getElementById('fabric-unit').value='KG';document.getElementById('fabric-status').value='Available';document.getElementById('fabric-used').value='0';document.getElementById('fabric-balance').value='0';document.getElementById('fabric-entry-id').value='';const fidEl=document.getElementById('fabric-id-display');if(fidEl)fidEl.value='';document.getElementById('fabric-date').value=kourLocalTodayISO();document.getElementById('fabric-srq-no').value='';document.getElementById('fabric-challan-no').value='';document.getElementById('fabric-challan-image').value='';document.getElementById('fabric-fid-image').value='';resetFabricImagePreviews();}
-        function editFabricInventory(rowId){const x=fabricInventory.find(v=>Number(v.sheetRow)===Number(rowId));if(!x)return;editingFabricEntryId=Number(x.sheetRow);switchTab('fabric-inventory');const fields={'fabric-date':kourDateInputISO(x.date)||kourLocalTodayISO(),'fabric-srq-no':x.srqNo||'','fabric-order':x.orderNo||'','fabric-supplier':x.supplier||'','fabric-challan-no':x.challanNo||'','fabric-type':x.fabricType||'','fabric-quality':x.fabricQuality||'','fabric-gsm':x.gsm??'','fabric-color':x.color||'','fabric-color-code':x.colorCode||'','fabric-roll-count':x.rollCount??'','fabric-received':x.receivedWeight??'','fabric-used':x.cuttingUsed??0,'fabric-warehouse':x.warehouse||'','fabric-zone':x.zone||'','fabric-rack':x.rackNo||'','fabric-shelf':x.shelfNo||'','fabric-bin':x.binPosition||'','fabric-status':x.status||'Available','fabric-remarks':x.remarks||''};Object.entries(fields).forEach(([id,v])=>{const e=document.getElementById(id);if(e)e.value=v??'';});document.getElementById('fabric-entry-id').value=x.sheetRow;const fidEl=document.getElementById('fabric-id-display');if(fidEl)fidEl.value=x.fabricId||'';document.getElementById('fabric-balance').value=Math.max(0,Number(x.receivedWeight||0)-Number(x.cuttingUsed||0));showFabricImagePreview('fabric-challan-preview',parseFabricImage(x.physicalChallanImageJSON));showFabricImagePreview('fabric-fid-preview',parseFabricImage(x.fidReportImageJSON));const t=document.getElementById('fabric-form-title');if(t)t.innerHTML='<i class="fa-solid fa-pen-to-square mr-1 text-indigo-700"></i> Edit Fabric Inventory';document.getElementById('fabric-receive-panel')?.scrollIntoView({behavior:'smooth',block:'start'});}
+        function editFabricInventory(rowId){const x=fabricInventory.find(v=>Number(v.sheetRow)===Number(rowId));if(!x)return;editingFabricEntryId=Number(x.sheetRow);switchTab('fabric-inventory');const fields={'fabric-date':kourDateInputISO(x.date)||kourLocalTodayISO(),'fabric-srq-no':x.srqNo||'','fabric-order':x.orderNo||'','fabric-supplier':x.supplier||'','fabric-challan-no':x.challanNo||'','fabric-type':x.fabricType||'','fabric-quality':x.fabricQuality||'','fabric-gsm':x.gsm??'','fabric-color':x.color||'','fabric-color-code':x.colorCode||'','fabric-roll-count':x.rollCount??'','fabric-received':x.receivedWeight??'','fabric-used':x.cuttingUsed??0,'fabric-warehouse':x.warehouse||'','fabric-zone':x.zone||'','fabric-rack':x.rackNo||'','fabric-shelf':x.shelfNo||'','fabric-bin':x.binPosition||'','fabric-status':x.status||'Available','fabric-remarks':x.remarks||''};Object.entries(fields).forEach(([id,v])=>{const e=document.getElementById(id);if(e)e.value=v??'';});setFabricTypeField(x.fabricType||'');document.getElementById('fabric-entry-id').value=x.sheetRow;const fidEl=document.getElementById('fabric-id-display');if(fidEl)fidEl.value=x.fabricId||'';document.getElementById('fabric-balance').value=Math.max(0,Number(x.receivedWeight||0)-Number(x.cuttingUsed||0));showFabricImagePreview('fabric-challan-preview',parseFabricImage(x.physicalChallanImageJSON));showFabricImagePreview('fabric-fid-preview',parseFabricImage(x.fidReportImageJSON));const t=document.getElementById('fabric-form-title');if(t)t.innerHTML='<i class="fa-solid fa-pen-to-square mr-1 text-indigo-700"></i> Edit Fabric Inventory';document.getElementById('fabric-receive-panel')?.scrollIntoView({behavior:'smooth',block:'start'});}
         function deleteFabricInventory(rowId){const x=fabricInventory.find(v=>Number(v.sheetRow)===Number(rowId));if(!x)return;if(!confirm('Delete this Fabric Inventory record?'))return;fabricInventory=fabricInventory.filter(v=>Number(v.sheetRow)!==Number(rowId));saveFabricLocal();renderFabricInventory();syncFabricToGoogleSheets('DELETE_FABRIC',{sheetRow:Number(x.sheetRow)});showAlert('Fabric inventory deleted. Syncing to Google Sheets in background.');setTimeout(()=>fetchFabricInventoryFromGoogleSheets(true),1500);}
         function getFilteredFabricInventory(){const q=String(document.getElementById('fabric-search')?.value||'').trim().toLowerCase();if(!q)return fabricInventory||[];return (fabricInventory||[]).filter(x=>[x.fabricId,x.date,x.srqNo,x.challanNo,x.orderNo,x.supplier,x.fabricType,x.fabricQuality,x.gsm,x.color,x.colorCode,x.rollCount,x.warehouse,x.zone,x.rackNo,x.shelfNo,x.binPosition,x.status,x.remarks].join(' ').toLowerCase().includes(q));}
         let fabricViewMode='table';
@@ -7122,7 +7182,7 @@ function testFabricInventory() {
         // ==========================================
         // FABRIC INVENTORY REPORT
         // ==========================================
-        function fabricReportRows(){ return Array.isArray(fabricInventory) ? fabricInventory : []; }
+        function fabricReportRows(){ return Array.isArray(fabricInventory) ? fabricInventory.map(x=>({...x,fabricType:normalizeFabricType(x.fabricType)})) : []; }
         function fabricReportNum(v){ const n=Number(v); return Number.isFinite(n)?n:0; }
         function fabricReportBalance(x){ return Math.max(0, fabricReportNum(x.balance !== undefined ? x.balance : fabricReportNum(x.receivedWeight)-fabricReportNum(x.cuttingUsed))); }
         function fabricReportEsc(v){ return String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;'); }
@@ -7135,7 +7195,7 @@ function testFabricInventory() {
         }
         function getFilteredFabricInventoryReportRows(){
             const from=document.getElementById('fabric-rpt-from')?.value||'', to=document.getElementById('fabric-rpt-to')?.value||'', buyer=document.getElementById('fabric-rpt-buyer')?.value||'', type=document.getElementById('fabric-rpt-type')?.value||'', wh=document.getElementById('fabric-rpt-warehouse')?.value||'', rack=(document.getElementById('fabric-rpt-rack')?.value||'').trim().toLowerCase(), status=document.getElementById('fabric-rpt-status')?.value||'';
-            return fabricReportRows().filter(x=>{ const d=String(x.date||'').slice(0,10).replace(/\//g,'-'); const r=String(x.rackNo||x.rack||'').toLowerCase(); return (!from||d>=from)&&(!to||d<=to)&&(!buyer||String(x.buyer||'')===buyer)&&(!type||String(x.fabricType||'')===type)&&(!wh||String(x.warehouse||'')===wh)&&(!rack||r.includes(rack))&&(!status||String(x.status||'')===status); });
+            return fabricReportRows().filter(x=>{ const d=String(x.date||'').slice(0,10).replace(/\//g,'-'); const r=String(x.rackNo||x.rack||'').toLowerCase(); return (!from||d>=from)&&(!to||d<=to)&&(!buyer||String(x.buyer||'')===buyer)&&(!type||normalizeFabricType(x.fabricType)===type)&&(!wh||String(x.warehouse||'')===wh)&&(!rack||r.includes(rack))&&(!status||String(x.status||'')===status); });
         }
         function generateFabricInventoryReport(){
             populateFabricInventoryReportFilters();
