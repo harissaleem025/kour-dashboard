@@ -3556,6 +3556,11 @@ function testFabricInventory() {
         function getOrderSizeQty(order, stage, label) {
             return sizeValueFor(getOrderStageData(order,stage),label);
         }
+        // Expose the live order data to Invoice Generator through closure-safe accessors.
+        // The order array is private to this dashboard module, so window.orders is not reliable.
+        window.kourGetOrdersForInvoice = () => orders;
+        window.kourGetOrderSizeLabelsForInvoice = order => getOrderSizeLabels(order);
+        window.kourGetOrderStageQtyForInvoice = (order, stage, size) => getOrderSizeQty(order, stage, size);
         function addOrderCustomSize() {
             const input=document.getElementById('order-custom-size-input'), label=(input?.value||'').trim();
             if(!label){alert('Enter a custom size name first.');return;}
@@ -3926,10 +3931,7 @@ function testFabricInventory() {
     status: ['form-status']
   };
 
-  function getOrders(){ return Array.isArray(window.orders) ? window.orders : (typeof orders!=='undefined' ? orders : []); }
-  window.kourGetOrdersForInvoice = getOrders;
-  window.kourGetOrderSizeLabelsForInvoice = function(o){ return typeof getOrderSizeLabels==='function' ? getOrderSizeLabels(o) : ['S','M','L','XL']; };
-  window.kourGetOrderStageQtyForInvoice = function(o,stage,size){ return typeof getOrderSizeQty==='function' ? getOrderSizeQty(o,stage,size) : Number((o?.stages?.[stage]||{})[size]||0); };
+  function getOrders(){ return typeof window.kourGetOrdersForInvoice==='function' ? window.kourGetOrdersForInvoice() : []; }
   function norm(v){ return String(v??'').trim().toLowerCase(); }
   function findOrder(raw){
     const q=norm(raw); if(!q) return null;
