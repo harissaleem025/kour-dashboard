@@ -650,7 +650,7 @@ body:not(.kour-authenticated) #kour-sidebar,body:not(.kour-authenticated) #kour-
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
                     <div class="relative lg:col-span-2">
                         <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-slate-400 text-xs"></i>
-                        <input type="text" id="search-input" oninput="kourScheduleOrderFilter()" placeholder="Search Order No, PO, Buyer, Item, Alterations..." class="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                        <input type="text" id="search-input" oninput="filterOrders()" placeholder="Search Order No, PO, Buyer, Item, Alterations..." class="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none">
                     </div>
                     <div>
                         <select id="filter-buyer" onchange="filterOrders()" class="w-full border border-slate-300 rounded-lg p-1.5 text-xs focus:ring-2 focus:ring-indigo-500">
@@ -780,7 +780,7 @@ body:not(.kour-authenticated) #kour-sidebar,body:not(.kour-authenticated) #kour-
                     <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[300px]">
                         <div class="relative flex-1 min-w-[200px]">
                             <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-slate-400 text-xs"></i>
-                            <input type="text" id="sample-search" oninput="kourScheduleSampleFilter()" placeholder="Search Style Name, Ref No, Buyer, Fabric..." class="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                            <input type="text" id="sample-search" oninput="filterSamples()" placeholder="Search Style Name, Ref No, Buyer, Fabric..." class="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none">
                         </div>
                         
                         <select id="sample-filter-buyer" onchange="filterSamples()" class="border border-slate-300 rounded-lg p-1.5 text-xs focus:ring-2 focus:ring-indigo-500 min-w-[130px]">
@@ -3646,6 +3646,7 @@ function testFabricInventory() {
             renderOrdersTable();
             renderSampleCards();
             populatePackingFilters();
+            generatePackingList();
             
             const today = new Date();
             const yyyy = today.getFullYear();
@@ -3656,12 +3657,7 @@ function testFabricInventory() {
             initKourAutoSync();
             const idle = window.requestIdleCallback || function(cb){ return setTimeout(cb, 250); };
             idle(() => {
-                // Let the first dashboard view paint before building larger reports/lists.
-                try { generatePackingList(); } catch (e) { console.error('Initial packing list render:', e); }
-                if (!kourMonthlyReportQueued) {
-                    kourMonthlyReportQueued = true;
-                    try { generateMonthlyReport(); } catch (e) { console.error('Initial monthly report render:', e); }
-                }
+                if (!kourMonthlyReportQueued) { kourMonthlyReportQueued = true; generateMonthlyReport(); }
             });
         });
 
@@ -3730,40 +3726,22 @@ function testFabricInventory() {
         const kourPendingLocalWrites = new Map();
         function kourFastLocalSave(key, value){
             const json=JSON.stringify(value);
-            // A newer small write must cancel any older queued large write for the same key.
-            if(json.length < 120000){
-                kourPendingLocalWrites.delete(key);
-                localStorage.setItem(key,json);
-                return;
-            }
+            // Small payloads remain synchronous for durability; large payloads are deferred off the save click.
+            if(json.length < 120000){ localStorage.setItem(key,json); return; }
             kourPendingLocalWrites.set(key,json);
             const idle=window.requestIdleCallback||((cb)=>setTimeout(cb,0));
             idle(()=>{ const pending=kourPendingLocalWrites.get(key); if(pending===json){ try{localStorage.setItem(key,json);kourPendingLocalWrites.delete(key);}catch(e){console.error('Local cache write:',e);} } });
         }
 
         function saveOrdersToLocalStorage() {
-            kourFastLocalSave('apparel_orders', orders);
+            localStorage.setItem('apparel_orders', JSON.stringify(orders));
             updateStats();
         }
 
         function saveSamplesToLocalStorage() {
-            kourFastLocalSave('apparel_samples', samples);
+            localStorage.setItem('apparel_samples', JSON.stringify(samples));
             updateSampleStats();
         }
-
-        // Flush deferred large local-cache writes if the tab is closed or navigated away.
-        // This keeps large image-heavy order/sample saves responsive without leaving
-        // the most recent queued browser copy behind on a normal page exit.
-        function kourFlushPendingLocalWrites() {
-            for (const [key, json] of kourPendingLocalWrites.entries()) {
-                try { localStorage.setItem(key, json); kourPendingLocalWrites.delete(key); }
-                catch (e) { console.error('KOUR local cache flush failed for ' + key, e); }
-            }
-        }
-        window.addEventListener('pagehide', kourFlushPendingLocalWrites);
-        document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'hidden') kourFlushPendingLocalWrites();
-        });
 
         let kourSheetsVerified = false;
         let kourSheetsCheckAt = null;
@@ -4305,12 +4283,9 @@ function testFabricInventory() {
             const tbody = document.getElementById('orders-tbody');
             tbody.innerHTML = '';
             const tableSizeColumns = [];
-            const tableSizeKeys = new Set();
             (list || []).forEach(ord => getOrderSizeLabels(ord).forEach(label => {
-                const key = sizeKey(label);
-                if (!tableSizeKeys.has(key)) { tableSizeKeys.add(key); tableSizeColumns.push(label); }
+                if (!tableSizeColumns.some(existing => sizeKey(existing) === sizeKey(label))) tableSizeColumns.push(label);
             }));
-            const rowsFragment = document.createDocumentFragment();
             const baseSizeOrder = ['xs','s','m','l','xl','2xl','3xl'];
             tableSizeColumns.sort((a,b) => {
                 const ai=baseSizeOrder.indexOf(sizeKey(a)), bi=baseSizeOrder.indexOf(sizeKey(b));
@@ -4332,6 +4307,7 @@ function testFabricInventory() {
                     tr.className = idx === 0 ? "bg-white hover:bg-slate-50 border-t-2 border-slate-200" : "bg-white hover:bg-slate-50";
 
                     const stgObj = getOrderStageData(ord,stgKey);
+                    const selectedLabels = getOrderSizeLabels(ord);
                     const totalPcs = calcSelectedOrderSum(ord, stgObj);
 
                     let stageBadgeColor = "bg-slate-100 text-slate-700";
@@ -4349,7 +4325,7 @@ function testFabricInventory() {
                             </td>
                             <td rowspan="4" class="p-2.5 text-center border-r border-slate-200">
                                 ${(ord.imageDataList?.length || ord.imageData)
-                                    ? (() => { const imgs = Array.isArray(ord.imageDataList) && ord.imageDataList.length ? ord.imageDataList : [{url:ord.imageData,tag:'Order Image'}]; return `<div class="relative w-[52px] mx-auto"><img loading="lazy" decoding="async" src="${imgs[0].url}" alt="Order image" class="order-image-thumb mx-auto order-image-clickable" data-order-image="${encodeURIComponent(imgs[0].url)}" data-order-caption="${encodeURIComponent((ord.orderNo || 'Order') + ' — ' + (ord.item || '') + ' — ' + (ord.colour || ''))}" title="Click to preview full screen">${imgs.length>1 ? `<span class="absolute -right-2 -bottom-2 bg-indigo-600 text-white text-[9px] font-bold rounded-full min-w-[18px] h-[18px] px-1 flex items-center justify-center">+${imgs.length-1}</span>` : ''}</div>`; })()
+                                    ? (() => { const imgs = Array.isArray(ord.imageDataList) && ord.imageDataList.length ? ord.imageDataList : [{url:ord.imageData,tag:'Order Image'}]; return `<div class="relative w-[52px] mx-auto"><img src="${imgs[0].url}" alt="Order image" class="order-image-thumb mx-auto order-image-clickable" data-order-image="${encodeURIComponent(imgs[0].url)}" data-order-caption="${encodeURIComponent((ord.orderNo || 'Order') + ' — ' + (ord.item || '') + ' — ' + (ord.colour || ''))}" title="Click to preview full screen">${imgs.length>1 ? `<span class="absolute -right-2 -bottom-2 bg-indigo-600 text-white text-[9px] font-bold rounded-full min-w-[18px] h-[18px] px-1 flex items-center justify-center">+${imgs.length-1}</span>` : ''}</div>`; })()
                                     : `<button type="button" onclick="editOrder('${ord.id}')" class="w-[52px] h-[52px] mx-auto rounded-lg border border-dashed border-slate-300 bg-slate-50 text-slate-400 hover:text-indigo-600 hover:border-indigo-300" title="Attach order images"><i class="fa-solid fa-images"></i></button>`}
                             </td>
                             <td rowspan="4" class="p-2.5 text-slate-600 border-r border-slate-200 text-[11px] whitespace-nowrap">${formatDate(ord.date)}</td>
@@ -4364,7 +4340,7 @@ function testFabricInventory() {
                                 ${ord.alterations ? `<div class="mt-1 text-[10px] bg-amber-50 text-amber-800 border border-amber-200 p-1 rounded"><i class="fa-solid fa-scissors mr-1"></i>${ord.alterations}</div>` : ''}
                             </td>
                             <td class="p-2 font-semibold text-center border-r border-slate-200"><span class="px-2 py-0.5 rounded text-[10px] ${stageBadgeColor}">${stgKey}</span></td>
-                            ${tableSizeColumns.map(sz=>`<td class="p-2 text-center text-slate-600 border-r border-slate-100">${selectedLabelKeys.has(sizeKey(sz)) ? sizeValueFor(stgObj,sz) : ''}</td>`).join('')}
+                            ${tableSizeColumns.map(sz=>`<td class="p-2 text-center text-slate-600 border-r border-slate-100">${selectedLabels.some(v=>sizeKey(v)===sizeKey(sz)) ? sizeValueFor(stgObj,sz) : ''}</td>`).join('')}
                             <td class="p-2 text-center font-black bg-slate-50 border-r border-slate-200">${totalPcs}</td>
                             <td rowspan="4" class="p-2 text-center border-r border-slate-200">
                                 ${ord.specLink ? `<a href="${ord.specLink}" target="_blank" class="text-indigo-600 hover:text-indigo-800 text-sm" title="View Tech Spec"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>` : '<span class="text-slate-300">-</span>'}
@@ -4382,14 +4358,13 @@ function testFabricInventory() {
                     } else {
                         tr.innerHTML = `
                             <td class="p-2 font-semibold text-center border-r border-slate-200"><span class="px-2 py-0.5 rounded text-[10px] ${stageBadgeColor}">${stgKey}</span></td>
-                            ${tableSizeColumns.map(sz=>`<td class="p-2 text-center text-slate-600 border-r border-slate-100">${selectedLabelKeys.has(sizeKey(sz)) ? sizeValueFor(stgObj,sz) : ''}</td>`).join('')}
+                            ${tableSizeColumns.map(sz=>`<td class="p-2 text-center text-slate-600 border-r border-slate-100">${selectedLabels.some(v=>sizeKey(v)===sizeKey(sz)) ? sizeValueFor(stgObj,sz) : ''}</td>`).join('')}
                             <td class="p-2 text-center font-black bg-slate-50 border-r border-slate-200">${totalPcs}</td>
                         `;
                     }
-                    rowsFragment.appendChild(tr);
+                    tbody.appendChild(tr);
                 });
             });
-            tbody.appendChild(rowsFragment);
 
             updateStats(list);
         }
@@ -4416,19 +4391,6 @@ function testFabricInventory() {
 
             const balance = reqSum - offSum;
             document.getElementById('stat-total-shortage').innerText = balance > 0 ? `${balance.toLocaleString()} pcs` : '0 pcs';
-        }
-
-
-        // Debounced text filtering avoids rebuilding large tables/cards for every keystroke.
-        let kourOrderFilterTimer = null;
-        let kourSampleFilterTimer = null;
-        function kourScheduleOrderFilter() {
-            if (kourOrderFilterTimer) clearTimeout(kourOrderFilterTimer);
-            kourOrderFilterTimer = setTimeout(() => { kourOrderFilterTimer = null; filterOrders(); }, 140);
-        }
-        function kourScheduleSampleFilter() {
-            if (kourSampleFilterTimer) clearTimeout(kourSampleFilterTimer);
-            kourSampleFilterTimer = setTimeout(() => { kourSampleFilterTimer = null; filterSamples(); }, 140);
         }
 
         function filterOrders() {
@@ -4499,7 +4461,6 @@ function testFabricInventory() {
             }
             const container = document.getElementById('samples-grid-container');
             container.innerHTML = '';
-            const cardsFragment = document.createDocumentFragment();
 
             if (list.length === 0) {
                 container.innerHTML = `
@@ -4524,7 +4485,7 @@ function testFabricInventory() {
                 card.innerHTML = `
                     <div>
                         <div class="relative h-44 bg-slate-100 overflow-hidden cursor-pointer" onclick="openLightbox('${mainImg}', '${smp.styleName} (${smp.sampleRefNo})')">
-                            <img loading="lazy" decoding="async" src="${mainImg}" alt="${smp.styleName}" class="w-full h-full object-cover">
+                            <img src="${mainImg}" alt="${smp.styleName}" class="w-full h-full object-cover">
                             <div class="absolute inset-0 bg-gradient-to-t from-slate-900/70 via-transparent to-transparent"></div>
                             <span class="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-900/80 text-white backdrop-blur-sm border border-slate-700">
                                 ${smp.sampleType}
@@ -4600,9 +4561,9 @@ function testFabricInventory() {
                     </div>
                 `;
 
-                cardsFragment.appendChild(card);
+                container.appendChild(card);
             });
-            container.appendChild(cardsFragment);
+
             updateSampleStats(list);
         }
 
