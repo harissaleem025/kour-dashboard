@@ -1459,6 +1459,11 @@ body:not(.kour-authenticated) #kour-sidebar,body:not(.kour-authenticated) #kour-
                             <textarea id="sample-fabric-spec" rows="2" placeholder="e.g. 100% Cotton 380 GSM Heavy French Terry..." class="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-2 focus:ring-indigo-500"></textarea>
                         </div>
                         <div>
+                            <label class="block text-[11px] font-bold text-slate-700 mb-1">Fabric Consumption / Gross</label>
+                            <input type="text" id="sample-fabric-gross" placeholder="e.g. 1.85 yd, 0.95 kg, or 1.70 m" class="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-2 focus:ring-indigo-500">
+                            <p class="text-[9px] text-slate-500 mt-1">Enter the gross fabric consumption, including its unit.</p>
+                        </div>
+                        <div class="sm:col-span-2">
                             <label class="block text-[11px] font-bold text-slate-700 mb-1">General Fit / Pattern Notes</label>
                             <textarea id="sample-pattern-notes" rows="2" placeholder="e.g. Drop shoulder fit, reinforced coverstitch..." class="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-2 focus:ring-indigo-500"></textarea>
                         </div>
@@ -2756,7 +2761,15 @@ function handleSamples_(action, item) {
 
       revisionsJSON,
 
-      specChartJSON
+      specChartJSON,
+
+      techSpecsJSON,
+
+      JSON.stringify(item.specSizes || []),
+
+      JSON.stringify(item.specVisibleSizes || []),
+
+      item.fabricGross || &#x27;&#x27;
 
     ]);
   }
@@ -4665,6 +4678,7 @@ function testFabricInventory() {
                     document.getElementById('sample-target-date').value = smp.targetDate || '';
                     document.getElementById('sample-colorway').value = smp.colorway || '';
                     document.getElementById('sample-fabric-spec').value = smp.fabricSpec || '';
+                    document.getElementById('sample-fabric-gross').value = smp.fabricGross || '';
                     document.getElementById('sample-pattern-notes').value = smp.patternNotes || '';
 
                     currentSampleImages = smp.images ? [...smp.images] : [];
@@ -4736,6 +4750,7 @@ function testFabricInventory() {
                 targetDate: document.getElementById('sample-target-date').value,
                 colorway: document.getElementById('sample-colorway').value,
                 fabricSpec: document.getElementById('sample-fabric-spec').value,
+                fabricGross: document.getElementById('sample-fabric-gross').value.trim(),
                 patternNotes: document.getElementById('sample-pattern-notes').value,
                 images: currentSampleImages,
                 revisions: newRevisions,
@@ -5849,7 +5864,8 @@ function testFabricInventory() {
                         season: String(row[4] || ''), sampleType: String(row[5] || ''),
                         status: String(row[6] || ''), targetDate: toISODate(row[7]),
                         colorway: String(row[8] || ''), fabricSpec: String(row[9] || ''),
-                        patternNotes: String(row[10] || ''), images: Array.isArray(imgs) ? imgs : [],
+                        patternNotes: String(row[10] || ''), fabricGross: String(row[17] || ''),
+                        images: Array.isArray(imgs) ? imgs : [],
                         revisions: Array.isArray(revs) ? revs : [],
                         specChart: Array.isArray(chart) ? chart : [],
                         specVersions: specVersions,
