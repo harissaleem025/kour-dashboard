@@ -1430,6 +1430,7 @@ body:not(.kour-authenticated) #kour-sidebar,body:not(.kour-authenticated) #kour-
                                 <option value="PP Sample">PP Sample (Pre-Production)</option>
                                 <option value="TOP Sample">TOP Sample</option>
                                 <option value="Salesman Sample">Salesman Sample</option>
+                                <option value="Gross">Gross</option>
                             </select>
                         </div>
                         <div>
@@ -1459,11 +1460,6 @@ body:not(.kour-authenticated) #kour-sidebar,body:not(.kour-authenticated) #kour-
                             <textarea id="sample-fabric-spec" rows="2" placeholder="e.g. 100% Cotton 380 GSM Heavy French Terry..." class="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-2 focus:ring-indigo-500"></textarea>
                         </div>
                         <div>
-                            <label class="block text-[11px] font-bold text-slate-700 mb-1">Fabric Consumption / Gross</label>
-                            <input type="text" id="sample-fabric-gross" placeholder="e.g. 1.85 yd, 0.95 kg, or 1.70 m" class="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-2 focus:ring-indigo-500">
-                            <p class="text-[9px] text-slate-500 mt-1">Enter the gross fabric consumption, including its unit.</p>
-                        </div>
-                        <div class="sm:col-span-2">
                             <label class="block text-[11px] font-bold text-slate-700 mb-1">General Fit / Pattern Notes</label>
                             <textarea id="sample-pattern-notes" rows="2" placeholder="e.g. Drop shoulder fit, reinforced coverstitch..." class="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-2 focus:ring-indigo-500"></textarea>
                         </div>
@@ -2761,15 +2757,7 @@ function handleSamples_(action, item) {
 
       revisionsJSON,
 
-      specChartJSON,
-
-      techSpecsJSON,
-
-      JSON.stringify(item.specSizes || []),
-
-      JSON.stringify(item.specVisibleSizes || []),
-
-      item.fabricGross || &#x27;&#x27;
+      specChartJSON
 
     ]);
   }
@@ -4678,7 +4666,6 @@ function testFabricInventory() {
                     document.getElementById('sample-target-date').value = smp.targetDate || '';
                     document.getElementById('sample-colorway').value = smp.colorway || '';
                     document.getElementById('sample-fabric-spec').value = smp.fabricSpec || '';
-                    document.getElementById('sample-fabric-gross').value = smp.fabricGross || '';
                     document.getElementById('sample-pattern-notes').value = smp.patternNotes || '';
 
                     currentSampleImages = smp.images ? [...smp.images] : [];
@@ -4750,7 +4737,6 @@ function testFabricInventory() {
                 targetDate: document.getElementById('sample-target-date').value,
                 colorway: document.getElementById('sample-colorway').value,
                 fabricSpec: document.getElementById('sample-fabric-spec').value,
-                fabricGross: document.getElementById('sample-fabric-gross').value.trim(),
                 patternNotes: document.getElementById('sample-pattern-notes').value,
                 images: currentSampleImages,
                 revisions: newRevisions,
@@ -5515,7 +5501,7 @@ function testFabricInventory() {
             return frame;
         }
 
-        function printSampleSpecSheet(sampleId, existingWindow = null, outputUnit = null) {
+        function printSampleSpecSheet(sampleId, existingWindow = null, outputUnit = null, printConfig = null) {
             const smp = samples.find(s => s.id === sampleId);
             if (!smp) return;
 
@@ -5524,9 +5510,19 @@ function testFabricInventory() {
             // Ask first, then print in an invisible iframe on this page. No new tab or reload.
             if (!outputUnit) {
                 chooseKourPOMPrintUnit(sourceDefault, (selectedUnit) => {
-                    if (selectedUnit) printSampleSpecSheet(sampleId, null, selectedUnit);
+                    if (selectedUnit) printSampleSpecSheet(sampleId, null, selectedUnit, null);
                 });
                 return true;
+            }
+            if (!printConfig) {
+                const orient = (prompt('Print orientation: enter 1 for Portrait or 2 for Landscape', '2') || '').trim();
+                if (!orient) return false;
+                const sections = (prompt('Choose sections to print: 1 Header, 2 Sample Details, 3 Revision Notes, 4 Fabric & Pattern Notes, 5 Photos, 6 Measurement Matrix, 7 Approval / Signature. Enter ALL or numbers separated by commas.', 'ALL') || '').trim();
+                if (!sections) return false;
+                const selected = sections.toUpperCase()==='ALL' ? [] : sections.split(',').map(v=>Number(v.trim())).filter(v=>v>=1&&v<=7);
+                if (sections.toUpperCase()!=='ALL' && !selected.length) { alert('No valid print sections selected.'); return false; }
+                const hidden = sections.toUpperCase()==='ALL' ? [] : [1,2,3,4,5,6,7].filter(n=>!selected.includes(n));
+                printConfig = {orientation:orient==='1'?'portrait':'landscape', hidden};
             }
             const printFrame = kourPrintHtmlInPage('Sample POM - '+(smp.styleName||''), '<!doctype html><html><head><meta charset="UTF-8"><title>Sample POM</title></head><body></body></html>');
             const win = printFrame.contentWindow;
@@ -5551,7 +5547,7 @@ function testFabricInventory() {
                 }];
 
             const imageMarkup = images.length ? `
-                <div class="photo-section">
+                <div class="photo-section print-section-5">
                     <div class="section-title">Garment / Sample Photos</div>
                     <div class="photo-grid">
                         ${images.map((img, i) => `
@@ -5587,14 +5583,14 @@ function testFabricInventory() {
                 const printSizes = Array.isArray(version.visibleSizes) ? version.visibleSizes : (Array.isArray(smp.specVisibleSizes) ? smp.specVisibleSizes : [...SIZES,...(smp.specSizes||[])]);
                 return `
                     <div class="sheet ${index > 0 ? 'page-break' : ''}">
-                        <div class="header">
+                        <div class="header print-section-1">
                             <h1>GARMENT TECH SPEC SHEET</h1>
                             <div class="company">APPAREL PRODUCTION PRO</div>
                             <div class="sub">Sample Development & Measurement Specification</div>
                             <div class="revision-badge">${esc(revisionLabel)}${version.date ? ` · ${esc(formatDate(version.date))}` : ''}</div>
                         </div>
 
-                        <div class="meta">
+                        <div class="meta print-section-2">
                             <div class="meta-row"><span class="meta-label">Sample Ref / Tech Code</span><span class="meta-sep">:</span><span class="meta-value">${esc(smp.sampleRefNo)}</span></div>
                             <div class="meta-row"><span class="meta-label">Buyer / Brand</span><span class="meta-sep">:</span><span class="meta-value">${esc(smp.buyer)}</span></div>
                             <div class="meta-row"><span class="meta-label">Style / Item Name</span><span class="meta-sep">:</span><span class="meta-value">${esc(smp.styleName)}</span></div>
@@ -5605,9 +5601,9 @@ function testFabricInventory() {
                             <div class="meta-row"><span class="meta-label">Base Size / Colorway</span><span class="meta-sep">:</span><span class="meta-value">${esc(smp.colorway || '-')}</span></div>
                         </div>
 
-                        ${version.notes ? `<div class="revision-notes"><strong>${esc(revisionLabel)} Notes:</strong> ${esc(version.notes)}</div>` : ''}
+                        ${version.notes ? `<div class="revision-notes print-section-3"><strong>${esc(revisionLabel)} Notes:</strong> ${esc(version.notes)}</div>` : ''}
 
-                        <div class="two-col">
+                        <div class="two-col print-section-4">
                             <div class="info-box">
                                 <div class="info-title">Fabric & Material Spec</div>
                                 <div>${esc(smp.fabricSpec || 'N/A')}</div>
@@ -5620,7 +5616,7 @@ function testFabricInventory() {
 
                         ${imageMarkup}
 
-                        <div class="section-title">Measurement Matrix (Point of Measure) — ${esc(revisionLabel)} (${esc(outputUnit)})</div>
+                        <div class="print-section-6"><div class="section-title">Measurement Matrix (Point of Measure) — ${esc(revisionLabel)} (${esc(outputUnit)})</div>
                         <table>
                             <thead>
                                 <tr>
@@ -5629,9 +5625,9 @@ function testFabricInventory() {
                                 </tr>
                             </thead>
                             <tbody>${renderMeasurementRows(specRows, printSizes, sourceUnit)}</tbody>
-                        </table>
+                        </table></div>
 
-                        <div class="footer">
+                        <div class="footer print-section-7">
                             <div>Approved By (Garment Tech)<div class="footer-line">____________________________</div></div>
                             <div>Date<div class="footer-line">____________________________</div></div>
                         </div>
@@ -5681,7 +5677,8 @@ function testFabricInventory() {
                         .footer-line { margin-top: 24px; }
                         .page-count { text-align: right; margin-top: 12px; font-size: 10px; color: #555; }
                         @media print {
-                            @page { size: landscape; margin: 8mm; }
+                            @page { size: A4 ${printConfig.orientation}; margin: 8mm; }
+                            ${printConfig.hidden.map(n=>`.print-section-${n}{display:none!important}`).join("\n")}
                             body { padding: 0; }
                             .sheet { max-width: none; }
                             .page-break { break-before: page; page-break-before: always; }
@@ -5864,8 +5861,7 @@ function testFabricInventory() {
                         season: String(row[4] || ''), sampleType: String(row[5] || ''),
                         status: String(row[6] || ''), targetDate: toISODate(row[7]),
                         colorway: String(row[8] || ''), fabricSpec: String(row[9] || ''),
-                        patternNotes: String(row[10] || ''), fabricGross: String(row[17] || ''),
-                        images: Array.isArray(imgs) ? imgs : [],
+                        patternNotes: String(row[10] || ''), images: Array.isArray(imgs) ? imgs : [],
                         revisions: Array.isArray(revs) ? revs : [],
                         specChart: Array.isArray(chart) ? chart : [],
                         specVersions: specVersions,
@@ -7735,7 +7731,7 @@ function testFabricInventory() {
         function renderPatternInventory(){const q=(document.getElementById('pi-search')?.value||'').toLowerCase();const rows=patternEntries.filter(x=>[x.patternNo,x.buyer,x.styleNo,x.orderNo,x.name,x.status].some(v=>String(v||'').toLowerCase().includes(q)));document.getElementById('pi-total').textContent=patternEntries.length;document.getElementById('pi-parts').textContent=patternEntries.reduce((s,x)=>s+(Number(x.parts)||0),0);document.getElementById('pi-development').textContent=patternEntries.filter(x=>x.status==='In Development').length;document.getElementById('pi-approved').textContent=patternEntries.filter(x=>x.status==='Approved').length;document.getElementById('pi-count').textContent=rows.length+' shown · '+patternEntries.length+' total';document.getElementById('pi-empty').classList.toggle('hidden',rows.length>0);document.getElementById('pi-tbody').innerHTML=rows.map(x=>`<tr class="border-b align-top"><td class="p-3 font-mono font-black">${piEsc(x.patternNo)}</td><td class="p-3">${piEsc(x.buyer)}<br><b>${piEsc(x.styleNo)}</b></td><td class="p-3">${piEsc(x.name)}</td><td class="p-3">${x.parts}</td><td class="p-3">${piEsc(x.status)}</td><td class="p-3">${(()=>{try{return parsePatternPOM(x.pomJSON||'[]').chart.length}catch(e){return 0}})()}</td><td class="p-3 min-w-[300px]"><div class="flex flex-wrap gap-2"><button onclick="openPatternQR('${piEsc(x.id)}')" class="text-emerald-700 border rounded px-2 py-1 text-[10px]" title="QR"><i class="fa-solid fa-qrcode"></i> QR</button><button onclick="printPatternTechSpec('${piEsc(x.id)}')" class="text-indigo-700 border border-indigo-200 rounded px-2 py-1 text-[10px]" title="Print attached Tech Spec"><i class="fa-solid fa-file-pdf"></i> Tech Spec Print</button><button onclick="printPatternPOMSpec('${piEsc(x.id)}')" class="text-violet-700 border border-violet-200 rounded px-2 py-1 text-[10px]" title="Print POM Tech Spec"><i class="fa-solid fa-ruler-combined"></i> POM Print</button><button onclick="printPatternRecord('${piEsc(x.id)}')" class="text-slate-700 border rounded px-2 py-1 text-[10px]" title="Print complete record"><i class="fa-solid fa-file-lines"></i> Record</button><button onclick="editPatternEntry('${piEsc(x.id)}')" class="text-blue-700 border rounded px-2 py-1 text-[10px]" title="Edit"><i class="fa-solid fa-pen"></i> Edit</button><button onclick="deletePatternEntry('${piEsc(x.id)}')" class="text-red-700 border rounded px-2 py-1 text-[10px]" title="Delete"><i class="fa-solid fa-trash"></i> Delete</button></div></td></tr>`).join('');}
         function exportPatternInventory(){const cols=['patternNo','date','buyer','styleNo','orderNo','name','type','parts','maker','size','status','location','remarks','pomJSON'];const csv=[cols,...patternEntries.map(x=>cols.map(k=>x[k]??''))].map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.download='KOUR_Pattern_Inventory.csv';a.click();}
         function printPatternRecord(id){const x=patternEntries.find(r=>r.id===id);if(!x)return;const pom=parsePatternPOM(x.pomJSON||'[]');let imgs=[];try{imgs=JSON.parse(x.imagesJSON||'[]')}catch(e){}const sizes=[...PATTERN_BASE_SIZES,...pom.customSizes].filter(sz=>pom.visibleSizes.map(patternSizeKey).includes(patternSizeKey(sz)));const w=window.open('','_blank');if(!w)return;const th=sizes.map(sz=>'<th>'+piEsc(sz)+' Target</th><th>'+piEsc(sz)+' Actual</th>').join('');const rows=pom.chart.map(a=>'<tr><td>'+piEsc(a.pom||'')+'</td><td>'+piEsc(a.tol||'')+'</td>'+sizes.map(sz=>{const k=patternSizeKey(sz),field=({'XS':'xs','S':'s','M':'m','L':'l','XL':'xl','2XL':'2xl','3XL':'3xl'})[sz],v=a.customSizes?.[k]||{};return '<td>'+piEsc(field?(a['target'+field.charAt(0).toUpperCase()+field.slice(1)]??a[field]??''):v.target||'')+'</td><td>'+piEsc(field?(a['actual'+field.charAt(0).toUpperCase()+field.slice(1)]||''):v.actual||'')+'</td>'}).join('')+'</tr>').join('');w.document.write('<html><head><title>'+piEsc(x.patternNo)+'</title><style>body{font:13px Arial;padding:24px}table{width:100%;border-collapse:collapse;margin:12px 0}td,th{border:1px solid #999;padding:6px;text-align:left}img{max-width:180px;max-height:160px;margin:6px}</style></head><body><h1>KOUR Pattern Technical Record</h1><h2>'+piEsc(x.patternNo)+'</h2><table>'+[['Date',x.date],['Buyer',x.buyer],['Style No.',x.styleNo],['Order No.',x.orderNo],['Pattern',x.name],['Type',x.type],['Parts',x.parts],['Maker',x.maker],['Base Size',x.size],['Status',x.status],['Location',x.location],['Remarks',x.remarks]].map(r=>'<tr><th>'+piEsc(r[0])+'</th><td>'+piEsc(r[1]||'')+'</td></tr>').join('')+'</table><h3>POM Measurements ('+piEsc(pom.unit)+')</h3><div style="overflow:auto"><table><tr><th>POM Description</th><th>Tol (+/-)</th>'+th+'</tr>'+rows+'</table></div><h3>Pattern Images</h3>'+imgs.map(a=>'<img src="'+piEsc(a.sheetData||a.viewUrl||a.url||a.data||(a.fileId?'https://drive.google.com/thumbnail?id='+encodeURIComponent(a.fileId)+'&sz=w1200':''))+'" alt="'+piEsc(a.name||'Pattern image')+'" onerror="this.onerror=null;this.src=\'https://drive.google.com/uc?export=view&id='+piEsc(a.fileId||'')+'\'">').join('')+'<h3>Technical Documents</h3>'+(()=>{try{return JSON.parse(x.techJSON||'[]').map(a=>'<p><a href="'+piEsc(a.url||a.data||'')+'">'+piEsc(a.name)+'</a></p>').join('')}catch(e){return''}})()+'<script>onload=()=>print()<\/script></body></html>');w.document.close();}
-        function printPatternInventory(){const rows=patternEntries.map(x=>`<tr><td>${piEsc(x.patternNo)}</td><td>${piEsc(x.buyer)}</td><td>${piEsc(x.styleNo)}</td><td>${piEsc(x.name)}</td><td>${x.parts}</td><td>${piEsc(x.status)}</td></tr>`).join('');const w=window.open('','_blank');if(!w)return;w.document.write('<html><head><title>Pattern Inventory</title><style>body{font-family:Arial}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:8px}</style></head><body><h1>KOUR Pattern Inventory</h1><table><tr><th>Pattern No</th><th>Buyer</th><th>Style</th><th>Pattern</th><th>Parts</th><th>Status</th></tr>'+rows+'</table><script>onload=()=>print()<\/script></body></html>');w.document.close();}
+        function printPatternInventory(){const o=(prompt('Print orientation: 1 Portrait or 2 Landscape','2')||'').trim();if(!o)return;const orientation=o==='1'?'portrait':'landscape';const rows=patternEntries.map(x=>`<tr><td>${piEsc(x.patternNo)}</td><td>${piEsc(x.buyer)}</td><td>${piEsc(x.styleNo)}</td><td>${piEsc(x.name)}</td><td>${x.parts}</td><td>${piEsc(x.status)}</td></tr>`).join('');const w=window.open('','_blank');if(!w)return;w.document.write('<html><head><title>Pattern Inventory</title><style>@page{size:A4 '+orientation+';margin:10mm}body{font-family:Arial}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:8px}</style></head><body><h1>KOUR Pattern Inventory</h1><table><tr><th>Pattern No</th><th>Buyer</th><th>Style</th><th>Pattern</th><th>Parts</th><th>Status</th></tr>'+rows+'</table><script>onload=()=>print()<\/script></body></html>');w.document.close();}
         resetPatternForm();
         renderPatternInventory();
 
