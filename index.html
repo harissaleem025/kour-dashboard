@@ -5505,6 +5505,38 @@ function testFabricInventory() {
             return frame;
         }
 
+        function chooseKourSamplePrintSections(onChoose) {
+            const old = document.getElementById('kour-sample-print-sections-dialog');
+            if (old) old.remove();
+            const sections = [
+                'Header', 'Sample Details', 'Revision Notes', 'Fabric & Pattern Notes',
+                'Photos', 'Measurement Matrix', 'Approval / Signature'
+            ];
+            const overlay = document.createElement('div');
+            overlay.id = 'kour-sample-print-sections-dialog';
+            overlay.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.62);display:flex;align-items:center;justify-content:center;padding:18px;font-family:Arial,sans-serif;';
+            overlay.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="kour-sample-print-title" style="width:min(460px,100%);max-height:90vh;overflow:auto;background:#fff;color:#172033;border-radius:16px;padding:22px;box-shadow:0 24px 70px rgba(0,0,0,.28)">
+                <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px"><div style="width:34px;height:34px;border-radius:10px;background:#fee2e2;color:#991b1b;display:grid;place-items:center;font-weight:800">P</div><h3 id="kour-sample-print-title" style="font-size:18px;font-weight:800;margin:0">Choose sections to print</h3></div>
+                <p style="font-size:13px;color:#64748b;margin:0 0 15px">Select the sections you want on the sample specification sheet.</p>
+                <label style="display:flex;align-items:center;gap:10px;padding:10px 11px;border:1px solid #cbd5e1;border-radius:9px;margin-bottom:9px;font-size:13px;font-weight:800;background:#f8fafc"><input id="kour-sample-print-all" type="checkbox" checked style="width:16px;height:16px;accent-color:#991b1b"> Select all sections</label>
+                <div id="kour-sample-print-options" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${sections.map((name,i)=>`<label style="display:flex;align-items:center;gap:9px;padding:10px;border:1px solid #e2e8f0;border-radius:9px;font-size:12px;font-weight:600"><input class="kour-sample-print-option" type="checkbox" value="${i+1}" checked style="width:15px;height:15px;accent-color:#991b1b"> <span>${i+1}. ${name}</span></label>`).join('')}</div>
+                <div id="kour-sample-print-error" style="display:none;color:#b91c1c;font-size:12px;margin-top:10px">Select at least one section to continue.</div>
+                <div style="display:flex;justify-content:flex-end;gap:9px;margin-top:18px"><button type="button" id="kour-sample-print-cancel" style="padding:10px 15px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:#334155;font-weight:700">Cancel</button><button type="button" id="kour-sample-print-confirm" style="padding:10px 16px;border:0;border-radius:9px;background:#991b1b;color:#fff;font-weight:800">Continue to Print</button></div>
+            </div>`;
+            document.body.appendChild(overlay);
+            const all = overlay.querySelector('#kour-sample-print-all');
+            const options = [...overlay.querySelectorAll('.kour-sample-print-option')];
+            all.addEventListener('change', () => { options.forEach(input => input.checked = all.checked); overlay.querySelector('#kour-sample-print-error').style.display='none'; });
+            options.forEach(input => input.addEventListener('change', () => { all.checked = options.every(x => x.checked); overlay.querySelector('#kour-sample-print-error').style.display='none'; }));
+            overlay.querySelector('#kour-sample-print-cancel').onclick = () => { overlay.remove(); if (onChoose) onChoose(null); };
+            overlay.querySelector('#kour-sample-print-confirm').onclick = () => {
+                const selected = options.filter(x => x.checked).map(x => Number(x.value));
+                if (!selected.length) { overlay.querySelector('#kour-sample-print-error').style.display='block'; return; }
+                overlay.remove(); if (onChoose) onChoose(selected);
+            };
+            overlay.addEventListener('click', e => { if (e.target === overlay) { overlay.remove(); if (onChoose) onChoose(null); } });
+        }
+
         function printSampleSpecSheet(sampleId, existingWindow = null, outputUnit = null, printConfig = null) {
             const smp = samples.find(s => s.id === sampleId);
             if (!smp) return;
@@ -5519,14 +5551,14 @@ function testFabricInventory() {
                 return true;
             }
             if (!printConfig) {
+                // Use an in-page dialog instead of the browser's dark native prompt.
                 // Keep orientation in the browser's native Print > Layout control.
-                // Do not set @page size/orientation, otherwise Chrome may hide that control.
-                const sections = (prompt('Choose sections to print: 1 Header, 2 Sample Details, 3 Revision Notes, 4 Fabric & Pattern Notes, 5 Photos, 6 Measurement Matrix, 7 Approval / Signature. Enter ALL or numbers separated by commas.', 'ALL') || '').trim();
-                if (!sections) return false;
-                const selected = sections.toUpperCase()==='ALL' ? [] : sections.split(',').map(v=>Number(v.trim())).filter(v=>v>=1&&v<=7);
-                if (sections.toUpperCase()!=='ALL' && !selected.length) { alert('No valid print sections selected.'); return false; }
-                const hidden = sections.toUpperCase()==='ALL' ? [] : [1,2,3,4,5,6,7].filter(n=>!selected.includes(n));
-                printConfig = {hidden};
+                chooseKourSamplePrintSections((selected) => {
+                    if (!selected || !selected.length) return;
+                    const hidden = [1,2,3,4,5,6,7].filter(n => !selected.includes(n));
+                    printSampleSpecSheet(sampleId, null, outputUnit, {hidden});
+                });
+                return true;
             }
             const printFrame = kourPrintHtmlInPage('Sample POM - '+(smp.styleName||''), '<!doctype html><html><head><meta charset="UTF-8"><title>Sample POM</title></head><body></body></html>');
             const win = printFrame.contentWindow;
@@ -7798,7 +7830,32 @@ function testFabricInventory() {
         function renderPatternInventory(){const q=(document.getElementById('pi-search')?.value||'').toLowerCase();const rows=patternEntries.filter(x=>[x.patternNo,x.buyer,x.styleNo,x.orderNo,x.name,x.status].some(v=>String(v||'').toLowerCase().includes(q)));document.getElementById('pi-total').textContent=patternEntries.length;document.getElementById('pi-parts').textContent=patternEntries.reduce((s,x)=>s+(Number(x.parts)||0),0);document.getElementById('pi-development').textContent=patternEntries.filter(x=>x.status==='In Development').length;document.getElementById('pi-approved').textContent=patternEntries.filter(x=>x.status==='Approved').length;document.getElementById('pi-count').textContent=rows.length+' shown · '+patternEntries.length+' total';document.getElementById('pi-empty').classList.toggle('hidden',rows.length>0);document.getElementById('pi-tbody').innerHTML=rows.map(x=>`<tr class="border-b align-top"><td class="p-3 font-mono font-black">${piEsc(x.patternNo)}</td><td class="p-3">${piEsc(x.buyer)}<br><b>${piEsc(x.styleNo)}</b></td><td class="p-3">${piEsc(x.name)}</td><td class="p-3">${x.parts}</td><td class="p-3">${piEsc(x.status)}</td><td class="p-3">${(()=>{try{return parsePatternPOM(x.pomJSON||'[]').chart.length}catch(e){return 0}})()}</td><td class="p-3 min-w-[300px]"><div class="flex flex-wrap gap-2"><button onclick="openPatternQR('${piEsc(x.id)}')" class="text-emerald-700 border rounded px-2 py-1 text-[10px]" title="QR"><i class="fa-solid fa-qrcode"></i> QR</button><button onclick="printPatternTechSpec('${piEsc(x.id)}')" class="text-indigo-700 border border-indigo-200 rounded px-2 py-1 text-[10px]" title="Print attached Tech Spec"><i class="fa-solid fa-file-pdf"></i> Tech Spec Print</button><button onclick="printPatternPOMSpec('${piEsc(x.id)}')" class="text-violet-700 border border-violet-200 rounded px-2 py-1 text-[10px]" title="Print POM Tech Spec"><i class="fa-solid fa-ruler-combined"></i> POM Print</button><button onclick="printPatternRecord('${piEsc(x.id)}')" class="text-slate-700 border rounded px-2 py-1 text-[10px]" title="Print complete record"><i class="fa-solid fa-file-lines"></i> Record</button><button onclick="editPatternEntry('${piEsc(x.id)}')" class="text-blue-700 border rounded px-2 py-1 text-[10px]" title="Edit"><i class="fa-solid fa-pen"></i> Edit</button><button onclick="deletePatternEntry('${piEsc(x.id)}')" class="text-red-700 border rounded px-2 py-1 text-[10px]" title="Delete"><i class="fa-solid fa-trash"></i> Delete</button></div></td></tr>`).join('');}
         function exportPatternInventory(){const cols=['patternNo','date','buyer','styleNo','orderNo','name','type','parts','maker','size','status','location','remarks','pomJSON'];const csv=[cols,...patternEntries.map(x=>cols.map(k=>x[k]??''))].map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.download='KOUR_Pattern_Inventory.csv';a.click();}
         function printPatternRecord(id){const x=patternEntries.find(r=>r.id===id);if(!x)return;const pom=parsePatternPOM(x.pomJSON||'[]');let imgs=[];try{imgs=JSON.parse(x.imagesJSON||'[]')}catch(e){}const sizes=[...PATTERN_BASE_SIZES,...pom.customSizes].filter(sz=>pom.visibleSizes.map(patternSizeKey).includes(patternSizeKey(sz)));const w=window.open('','_blank');if(!w)return;const th=sizes.map(sz=>'<th>'+piEsc(sz)+' Target</th><th>'+piEsc(sz)+' Actual</th>').join('');const rows=pom.chart.map(a=>'<tr><td>'+piEsc(a.pom||'')+'</td><td>'+piEsc(a.tol||'')+'</td>'+sizes.map(sz=>{const k=patternSizeKey(sz),field=({'XS':'xs','S':'s','M':'m','L':'l','XL':'xl','2XL':'2xl','3XL':'3xl'})[sz],v=a.customSizes?.[k]||{};return '<td>'+piEsc(field?(a['target'+field.charAt(0).toUpperCase()+field.slice(1)]??a[field]??''):v.target||'')+'</td><td>'+piEsc(field?(a['actual'+field.charAt(0).toUpperCase()+field.slice(1)]||''):v.actual||'')+'</td>'}).join('')+'</tr>').join('');w.document.write('<html><head><title>'+piEsc(x.patternNo)+'</title><style>body{font:13px Arial;padding:24px}table{width:100%;border-collapse:collapse;margin:12px 0}td,th{border:1px solid #999;padding:6px;text-align:left}img{max-width:180px;max-height:160px;margin:6px}</style></head><body><h1>KOUR Pattern Technical Record</h1><h2>'+piEsc(x.patternNo)+'</h2><table>'+[['Date',x.date],['Buyer',x.buyer],['Style No.',x.styleNo],['Order No.',x.orderNo],['Pattern',x.name],['Type',x.type],['Parts',x.parts],['Maker',x.maker],['Base Size',x.size],['Status',x.status],['Location',x.location],['Remarks',x.remarks]].map(r=>'<tr><th>'+piEsc(r[0])+'</th><td>'+piEsc(r[1]||'')+'</td></tr>').join('')+'</table><h3>POM Measurements ('+piEsc(pom.unit)+')</h3><div style="overflow:auto"><table><tr><th>POM Description</th><th>Tol (+/-)</th>'+th+'</tr>'+rows+'</table></div><h3>Pattern Images</h3>'+imgs.map(a=>'<img src="'+piEsc(a.sheetData||a.viewUrl||a.url||a.data||(a.fileId?'https://drive.google.com/thumbnail?id='+encodeURIComponent(a.fileId)+'&sz=w1200':''))+'" alt="'+piEsc(a.name||'Pattern image')+'" onerror="this.onerror=null;this.src=\'https://drive.google.com/uc?export=view&id='+piEsc(a.fileId||'')+'\'">').join('')+'<h3>Technical Documents</h3>'+(()=>{try{return JSON.parse(x.techJSON||'[]').map(a=>'<p><a href="'+piEsc(a.url||a.data||'')+'">'+piEsc(a.name)+'</a></p>').join('')}catch(e){return''}})()+'<script>onload=()=>print()<\/script></body></html>');w.document.close();}
-        function printPatternInventory(){const o=(prompt('Print orientation: 1 Portrait or 2 Landscape','2')||'').trim();if(!o)return;const orientation=o==='1'?'portrait':'landscape';const rows=patternEntries.map(x=>`<tr><td>${piEsc(x.patternNo)}</td><td>${piEsc(x.buyer)}</td><td>${piEsc(x.styleNo)}</td><td>${piEsc(x.name)}</td><td>${x.parts}</td><td>${piEsc(x.status)}</td></tr>`).join('');const w=window.open('','_blank');if(!w)return;w.document.write('<html><head><title>Pattern Inventory</title><style>@page{size:A4 '+orientation+';margin:10mm}body{font-family:Arial}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:8px}</style></head><body><h1>KOUR Pattern Inventory</h1><table><tr><th>Pattern No</th><th>Buyer</th><th>Style</th><th>Pattern</th><th>Parts</th><th>Status</th></tr>'+rows+'</table><script>onload=()=>print()<\/script></body></html>');w.document.close();}
+        function chooseKourPatternPrintOrientation(onChoose) {
+            const old = document.getElementById('kour-pattern-print-orientation-dialog');
+            if (old) old.remove();
+            const overlay = document.createElement('div');
+            overlay.id = 'kour-pattern-print-orientation-dialog';
+            overlay.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.62);display:flex;align-items:center;justify-content:center;padding:18px;font-family:Arial,sans-serif;';
+            overlay.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="kour-pattern-print-title" style="width:min(380px,100%);background:#fff;color:#172033;border-radius:16px;padding:22px;box-shadow:0 24px 70px rgba(0,0,0,.28)">
+                <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px"><div style="width:34px;height:34px;border-radius:10px;background:#e0e7ff;color:#3730a3;display:grid;place-items:center;font-weight:800">P</div><h3 id="kour-pattern-print-title" style="font-size:18px;font-weight:800;margin:0">Print Pattern Inventory</h3></div>
+                <p style="font-size:13px;color:#64748b;margin:0 0 15px">Choose the page orientation for your printout.</p>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+                    <label style="display:flex;align-items:center;gap:9px;padding:13px;border:1px solid #cbd5e1;border-radius:10px;font-size:13px;font-weight:700"><input type="radio" name="kour-pattern-orientation" value="portrait" style="accent-color:#3730a3" > Portrait</label>
+                    <label style="display:flex;align-items:center;gap:9px;padding:13px;border:1px solid #cbd5e1;border-radius:10px;font-size:13px;font-weight:700"><input type="radio" name="kour-pattern-orientation" value="landscape" checked style="accent-color:#3730a3"> Landscape</label>
+                </div>
+                <div style="display:flex;justify-content:flex-end;gap:9px;margin-top:18px"><button type="button" id="kour-pattern-print-cancel" style="padding:10px 15px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:#334155;font-weight:700">Cancel</button><button type="button" id="kour-pattern-print-confirm" style="padding:10px 16px;border:0;border-radius:9px;background:#3730a3;color:#fff;font-weight:800">Continue to Print</button></div>
+            </div>`;
+            document.body.appendChild(overlay);
+            overlay.querySelector('#kour-pattern-print-cancel').onclick = () => { overlay.remove(); if (onChoose) onChoose(null); };
+            overlay.querySelector('#kour-pattern-print-confirm').onclick = () => { const value=overlay.querySelector('input[name="kour-pattern-orientation"]:checked')?.value||'landscape'; overlay.remove(); if (onChoose) onChoose(value); };
+            overlay.addEventListener('click', e => { if (e.target === overlay) { overlay.remove(); if (onChoose) onChoose(null); } });
+        }
+        function printPatternInventory(orientation=null){
+            if(!orientation){chooseKourPatternPrintOrientation(value=>{if(value)printPatternInventory(value);});return;}
+            const rows=patternEntries.map(x=>`<tr><td>${piEsc(x.patternNo)}</td><td>${piEsc(x.buyer)}</td><td>${piEsc(x.styleNo)}</td><td>${piEsc(x.name)}</td><td>${x.parts}</td><td>${piEsc(x.status)}</td></tr>`).join('');
+            const w=window.open('','_blank');if(!w)return;
+            w.document.write('<html><head><title>Pattern Inventory</title><style>@page{size:A4 '+(orientation==='portrait'?'portrait':'landscape')+';margin:10mm}body{font-family:Arial}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:8px}</style></head><body><h1>KOUR Pattern Inventory</h1><table><tr><th>Pattern No</th><th>Buyer</th><th>Style</th><th>Pattern</th><th>Parts</th><th>Status</th></tr>'+rows+'</table><script>onload=()=>print()<\/script></body></html>');w.document.close();
+        }
         resetPatternForm();
         renderPatternInventory();
 
