@@ -826,7 +826,6 @@ body:not(.kour-authenticated) #kour-sidebar,body:not(.kour-authenticated) #kour-
                             <option value="Revision Requested">Revision Requested</option>
                             <option value="Approved">Approved</option>
                             <option value="Rejected">Rejected</option>
-                                <option value="__NEW_CUSTOM__">+ Add Custom Status...</option>
                         </select>
                     </div>
 
@@ -4599,7 +4598,24 @@ function testFabricInventory() {
             }
         }
 
+        function populateSampleStatusFilter() {
+            const select = document.getElementById('sample-filter-status');
+            if (!select) return;
+            const currentValue = String(select.value || '');
+            const defaults = ['In Development', 'Pending Comments', 'Revision Requested', 'Approved', 'Rejected'];
+            const customStatuses = [...new Set((Array.isArray(samples) ? samples : [])
+                .map(item => String(item?.status || '').trim())
+                .filter(status => status && !defaults.includes(status)))].sort((a, b) => a.localeCompare(b));
+            const statuses = [...defaults, ...customStatuses];
+            select.innerHTML = '<option value="">All Statuses</option>' + statuses
+                .map(status => `<option value="${escapeHtml(status)}">${escapeHtml(status)}</option>`).join('');
+            if (statuses.includes(currentValue)) select.value = currentValue;
+            else select.value = '';
+        }
+
         function renderSampleCards(dataToRender = null) {
+            // Keep the status filter synchronized with standard and user-created statuses.
+            populateSampleStatusFilter();
             // Preserve the current Sample filters when data is refreshed.
             let list = dataToRender;
             if (list === null) {
