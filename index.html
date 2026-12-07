@@ -3667,7 +3667,7 @@ function testFabricInventory() {
         let financeEditingId = null;
         const FINANCE_CATEGORIES_UI = ['Transport','Fuel','Courier','Production','Factory','Office','Stationery','Tea / Food','Maintenance','Electricity / Utilities','Samples','Garment Accessories','Fabric','Packing','Staff','Miscellaneous'];
 
-        document.addEventListener('DOMContentLoaded', () => {
+        document.addEventListener('DOMContentLoaded', async () => {
             const storedOrders = localStorage.getItem('apparel_orders');
             if (storedOrders) {
                 try { orders = JSON.parse(storedOrders); } catch(e) { orders = initialOrdersData; }
@@ -3687,12 +3687,15 @@ function testFabricInventory() {
             const fabricTypeSelect=document.getElementById('fabric-type');
             if(fabricTypeSelect)fabricTypeSelect.addEventListener('change',()=>{if(fabricTypeSelect.value!=='__add_custom__')fabricTypeSelect.dataset.previousValue=fabricTypeSelect.value;});
 
-            const storedSamples = localStorage.getItem('apparel_samples');
-            if (storedSamples) {
-                try { samples = JSON.parse(storedSamples); } catch(e) { samples = initialSamplesData; }
-            } else {
-                samples = initialSamplesData;
-                saveSamplesToLocalStorage();
+            try {
+                samples = await kourHydrateSamplesFromStorage();
+                if (!localStorage.getItem('apparel_samples')) await saveSamplesToLocalStorage(samples);
+            } catch (sampleStorageError) {
+                console.error('Sample storage initialization failed:', sampleStorageError);
+                const storedSamples = localStorage.getItem('apparel_samples');
+                try { samples = storedSamples ? JSON.parse(storedSamples) : initialSamplesData; }
+                catch (e) { samples = initialSamplesData; }
+                showAlert('Sample photos could not be fully loaded from browser storage. Existing sample data has been kept. ' + (sampleStorageError?.message || ''), true);
             }
 
             document.getElementById('date-format-select').value = dateFormat;
@@ -3795,9 +3798,100 @@ function testFabricInventory() {
             updateStats();
         }
 
-        function saveSamplesToLocalStorage() {
-            localStorage.setItem('apparel_samples', JSON.stringify(samples));
+        // Sample photos are stored in IndexedDB, not localStorage. This prevents
+        // large base64 photos from exhausting the browser's small localStorage quota.
+        const KOUR_SAMPLE_DB_NAME = 'kour_dashboard_assets_v1';
+        const KOUR_SAMPLE_DB_STORE = 'sample_images';
+        let kourSampleDbPromise = null;
+        function kourOpenSampleDb() {
+            if (!('indexedDB' in window)) return Promise.reject(new Error('This browser does not support IndexedDB.'));
+            if (kourSampleDbPromise) return kourSampleDbPromise;
+            kourSampleDbPromise = new Promise((resolve, reject) => {
+                const request = indexedDB.open(KOUR_SAMPLE_DB_NAME, 1);
+                request.onupgradeneeded = () => {
+                    const db = request.result;
+                    if (!db.objectStoreNames.contains(KOUR_SAMPLE_DB_STORE)) db.createObjectStore(KOUR_SAMPLE_DB_STORE, { keyPath: 'id' });
+                };
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error || new Error('Could not open sample image storage.'));
+            });
+            return kourSampleDbPromise;
+        }
+        async function kourSampleAssetPut(id, dataUrl) {
+            const db = await kourOpenSampleDb();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction(KOUR_SAMPLE_DB_STORE, 'readwrite');
+                tx.objectStore(KOUR_SAMPLE_DB_STORE).put({ id, dataUrl });
+                tx.oncomplete = resolve;
+                tx.onerror = () => reject(tx.error || new Error('Could not store a sample photo.'));
+                tx.onabort = () => reject(tx.error || new Error('Sample photo storage was interrupted.'));
+            });
+        }
+        async function kourSampleAssetGet(id) {
+            const db = await kourOpenSampleDb();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction(KOUR_SAMPLE_DB_STORE, 'readonly');
+                const req = tx.objectStore(KOUR_SAMPLE_DB_STORE).get(id);
+                req.onsuccess = () => resolve(req.result?.dataUrl || '');
+                req.onerror = () => reject(req.error || new Error('Could not read a sample photo.'));
+            });
+        }
+        async function kourCompactSamplesForStorage(list) {
+            const compact = [];
+            for (const sample of (Array.isArray(list) ? list : [])) {
+                const copy = { ...sample };
+                const images = [];
+                for (let i = 0; i < (Array.isArray(sample.images) ? sample.images.length : 0); i++) {
+                    const img = sample.images[i] || {};
+                    const url = String(img.url || '');
+                    if (url.startsWith('data:image/')) {
+                        const assetId = `sample:${sample.id || 'unknown'}:${i}`;
+                        await kourSampleAssetPut(assetId, url);
+                        images.push({ ...img, url: `idbasset:${assetId}` });
+                    } else images.push({ ...img });
+                }
+                copy.images = images;
+                compact.push(copy);
+            }
+            return compact;
+        }
+        async function kourHydrateSamplesFromStorage() {
+            const raw = localStorage.getItem('apparel_samples');
+            let list = [];
+            if (raw) {
+                try { list = JSON.parse(raw) || []; } catch (e) { list = initialSamplesData; }
+            } else list = initialSamplesData;
+            if (!Array.isArray(list)) list = [];
+            let needsRewrite = !raw;
+            const hydrated = [];
+            for (const sample of list) {
+                const copy = { ...sample };
+                const images = [];
+                for (const img of (Array.isArray(sample.images) ? sample.images : [])) {
+                    const url = String(img?.url || '');
+                    if (url.startsWith('idbasset:')) {
+                        try { images.push({ ...img, url: await kourSampleAssetGet(url.slice(9)) }); }
+                        catch (e) { console.warn('Sample image could not be loaded:', e); images.push({ ...img, url: '' }); }
+                    } else {
+                        images.push({ ...img });
+                        if (url.startsWith('data:image/')) needsRewrite = true;
+                    }
+                }
+                copy.images = images;
+                hydrated.push(copy);
+            }
+            // One-time migration of old base64 sample photos into IndexedDB.
+            if (needsRewrite) {
+                const compact = await kourCompactSamplesForStorage(hydrated);
+                localStorage.setItem('apparel_samples', JSON.stringify(compact));
+            }
+            return hydrated;
+        }
+        async function saveSamplesToLocalStorage(list = samples) {
+            const compact = await kourCompactSamplesForStorage(list);
+            localStorage.setItem('apparel_samples', JSON.stringify(compact));
             updateSampleStats();
+            return true;
         }
 
         let kourSheetsVerified = false;
@@ -4845,7 +4939,7 @@ function testFabricInventory() {
                 if (existingIdx >= 0) nextSamples[existingIdx] = sampleObj;
                 else nextSamples.unshift(sampleObj);
 
-                localStorage.setItem('apparel_samples', JSON.stringify(nextSamples));
+                await saveSamplesToLocalStorage(nextSamples);
                 samples = nextSamples;
 
                 try {
@@ -4876,7 +4970,7 @@ function testFabricInventory() {
                 }
             } catch (err) {
                 console.error('Sample save error:', err);
-                showAlert('Could not save the Sample Tech Record: ' + (err?.message || err), true);
+                showAlert('Could not save the Sample Tech Record: ' + (err?.message || err) + '. Your existing records have not been deleted.', true);
             } finally {
                 if (saveBtn) {
                     saveBtn.disabled = false;
