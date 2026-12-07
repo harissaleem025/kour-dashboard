@@ -5701,12 +5701,30 @@ function testFabricInventory() {
             const revisionLogs = Array.isArray(smp.revisions) ? smp.revisions : [];
             const revisionLogMarkup = `
                 <div class="revision-log-section print-section-8">
-                    <div class="section-title">Sample Revision / Development Logs</div>
+                    ${smp.qualityDepartmentNote ? `
+                        <div class="quality-note-print">
+                            <div class="quality-note-title">Quality Department Note — Overall</div>
+                            <div class="quality-note-body">${esc(smp.qualityDepartmentNote).replace(/\n/g, '<br>')}</div>
+                        </div>
+                    ` : ''}
+                    <div class="section-title">Sample Revision / Development Logs & Quality Notes</div>
                     <table>
-                        <thead><tr><th style="width:15%">Date</th><th style="width:18%">Revision / Version</th><th>Comment / Change Log</th><th style="width:18%">Status</th></tr></thead>
+                        <thead><tr>
+                            <th style="width:12%">Date</th>
+                            <th style="width:14%">Revision / Version</th>
+                            <th style="width:25%">Comment / Change Log</th>
+                            <th>Quality Department Note</th>
+                            <th style="width:14%">Status</th>
+                        </tr></thead>
                         <tbody>${revisionLogs.length ? revisionLogs.map(rev => `
-                            <tr><td>${esc(rev.date ? formatDate(rev.date) : '-')}</td><td>${esc(rev.version || '-')}</td><td style="white-space:pre-wrap;text-align:left">${esc(rev.note || '-')}</td><td>${esc(rev.status || '-')}</td></tr>
-                        `).join('') : `<tr><td colspan="4" style="text-align:center">No revision or development comments recorded.</td></tr>`}</tbody>
+                            <tr>
+                                <td>${esc(rev.date ? formatDate(rev.date) : '-')}</td>
+                                <td>${esc(rev.version || '-')}</td>
+                                <td style="white-space:pre-wrap;text-align:left">${esc(rev.note || '-')}</td>
+                                <td class="quality-note-cell">${rev.qualityNote ? esc(rev.qualityNote).replace(/\n/g, '<br>') : '-'}</td>
+                                <td>${esc(rev.status || '-')}</td>
+                            </tr>
+                        `).join('') : `<tr><td colspan="5" style="text-align:center">No revision or development comments recorded.</td></tr>`}</tbody>
                     </table>
                 </div>
             `;
@@ -5843,6 +5861,10 @@ function testFabricInventory() {
                         .revision-log-section { margin: 20px 0 24px; }
                         .revision-log-section td { vertical-align: top; }
                         .revision-log-section tr { break-inside: avoid; page-break-inside: avoid; }
+                        .quality-note-print { border: 1px solid #26734d; background: #f0fdf4; margin: 0 0 14px; padding: 10px 12px; break-inside: avoid; page-break-inside: avoid; }
+                        .quality-note-title { color: #14532d; font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+                        .quality-note-body { color: #111; font-size: 12px; line-height: 1.45; white-space: normal; }
+                        .quality-note-cell { white-space: normal; line-height: 1.4; background: #f7fcf8; }
                         .footer { margin-top: 42px; padding-top: 14px; border-top: 1px solid #222; display: grid; grid-template-columns: 1fr 1fr; gap: 30px; font-size: 12px; }
                         .footer-line { margin-top: 24px; }
                         .page-count { text-align: right; margin-top: 12px; font-size: 10px; color: #555; }
