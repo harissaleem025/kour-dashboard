@@ -4757,41 +4757,48 @@ function testFabricInventory() {
 
         async function handleSampleSubmit(e) {
             e.preventDefault();
-            const sampleId = document.getElementById('form-sample-id').value;
 
-            // Gather inputs from revision list HTML DOM
-            const revRows = document.querySelectorAll('.revision-row-item');
+            const form = document.getElementById('sample-form');
+            const saveBtn = form?.querySelector('button[type="submit"]');
+            if (saveBtn?.disabled) return;
+
+            const sampleId = document.getElementById('form-sample-id')?.value || '';
+            const sampleRefNo = String(document.getElementById('sample-ref-no')?.value || '').trim();
+            const styleName = String(document.getElementById('sample-style-name')?.value || '').trim();
+            const buyer = getSampleBuyerValue();
+            if (!sampleRefNo || !styleName || !buyer) {
+                showAlert('Please complete Sample Ref, Style / Item Name, and Buyer / Brand.', true);
+                return;
+            }
+
+            const revRows = document.querySelectorAll('#revisions-list-container .revision-row-item');
             const newRevisions = [];
             revRows.forEach(row => {
-                const date = row.querySelector('.rev-date').value;
-                const version = row.querySelector('.rev-ver').value;
-                const note = row.querySelector('.rev-note').value;
-                const status = row.querySelector('.rev-status').value;
-                if (version && note) {
-                    newRevisions.push({ date, version, note, status });
-                }
+                const date = row.querySelector('.rev-date')?.value || '';
+                const version = row.querySelector('.rev-ver')?.value || '';
+                const note = row.querySelector('.rev-note')?.value || '';
+                const status = row.querySelector('.rev-status')?.value || '';
+                if (version.trim() && note.trim()) newRevisions.push({ date, version, note, status });
             });
 
-            // Preserve existing record fields when editing. In particular, the attached
-            // Tech Spec and its complete revision history must survive garment-info edits.
-            const existingIdx = sampleId ? samples.findIndex(s => s.id === sampleId) : -1;
+            const existingIdx = sampleId ? samples.findIndex(s => String(s.id) === String(sampleId)) : -1;
             const existingSample = existingIdx >= 0 ? samples[existingIdx] : null;
             const sampleObj = {
                 ...(existingSample || {}),
                 id: sampleId || `smp_${Date.now()}`,
-                sampleRefNo: document.getElementById('sample-ref-no').value,
-                styleName: document.getElementById('sample-style-name').value,
-                buyer: getSampleBuyerValue(),
-                season: document.getElementById('sample-season').value,
-                sampleType: document.getElementById('sample-type').value,
-                status: getSampleStatusValue(),
-                targetDate: document.getElementById('sample-target-date').value,
-                colorway: document.getElementById('sample-colorway').value,
-                fabricSpec: document.getElementById('sample-fabric-spec').value,
-                patternNotes: document.getElementById('sample-pattern-notes').value,
-                images: currentSampleImages,
+                sampleRefNo,
+                styleName,
+                buyer,
+                season: document.getElementById('sample-season')?.value || '',
+                sampleType: document.getElementById('sample-type')?.value || 'Proto Sample',
+                status: getSampleStatusValue() || 'In Development',
+                targetDate: document.getElementById('sample-target-date')?.value || '',
+                colorway: document.getElementById('sample-colorway')?.value || '',
+                fabricSpec: document.getElementById('sample-fabric-spec')?.value || '',
+                patternNotes: document.getElementById('sample-pattern-notes')?.value || '',
+                images: Array.isArray(currentSampleImages) ? currentSampleImages.slice() : [],
                 revisions: newRevisions,
-                // Explicit fallback guards for records that may predate object spreading.
+                customerId: existingSample?.customerId || '',
                 specChart: existingSample?.specChart || [],
                 specVersions: Array.isArray(existingSample?.specVersions) ? existingSample.specVersions : [],
                 specSizes: Array.isArray(existingSample?.specSizes) ? existingSample.specSizes : [],
@@ -4800,54 +4807,47 @@ function testFabricInventory() {
                 specVersion: existingSample?.specVersion || ''
             };
 
-            if (!sampleObj.buyer) { showAlert('Please select or enter a Buyer / Brand.', true); return; }
+            if (saveBtn) {
+                saveBtn.disabled = true;
+                saveBtn.dataset.originalText = saveBtn.textContent;
+                saveBtn.textContent = 'Saving…';
+            }
 
-            // Keep Sample Tech Record and Customer Directory linked. A buyer typed
-            // here is created as a customer profile if it does not already exist.
-            // This uses the existing authenticated Customer API; no new sheet or
-            // Apps Script action is required.
             try {
-                if (typeof window.kourCustomerLoad === 'function') {
-                    await window.kourCustomerLoad(true);
-                }
-                let customerId = (typeof window.kourCustomerIdForName === 'function')
-                    ? (window.kourCustomerIdForName(sampleObj.buyer) || '') : '';
-                if (!customerId) {
-                    if (typeof window.kourApi !== 'function') {
-                        throw new Error('Please log in and connect Google Sheets before adding a new buyer to Customer Directory.');
-                    }
-                    const customerResult = await window.kourApi('CUSTOMER_UPSERT', {
-                        customerId: '', name: sampleObj.buyer, contact: '', phone: '',
-                        email: '', country: '', city: '', address: '', notes: 'Created from Sample Tech Record', status: 'Active'
-                    });
-                    if (!customerResult || customerResult.status !== 'SUCCESS' || !customerResult.customer) {
-                        throw new Error(customerResult && customerResult.message ? customerResult.message : 'Could not create the buyer in Customer Directory.');
-                    }
-                    customerId = customerResult.customer.customerId || '';
-                }
-                sampleObj.customerId = customerId;
+                // Save locally first so a Customer Directory or network issue cannot
+                // prevent the Sample Tech Record itself from being saved.
+                if (existingIdx >= 0) samples[existingIdx] = sampleObj;
+                else samples.unshift(sampleObj);
+
+                saveSamplesToLocalStorage();
+
                 const buyerDirectory = getBuyerDirectory();
-                if (!buyerDirectory.some(b => b.toLocaleLowerCase() === sampleObj.buyer.toLocaleLowerCase())) {
-                    saveBuyerDirectory([...buyerDirectory, sampleObj.buyer]);
+                if (!buyerDirectory.some(b => String(b).toLocaleLowerCase() === buyer.toLocaleLowerCase())) {
+                    saveBuyerDirectory([...buyerDirectory, buyer]);
                 }
-                if (typeof window.kourCustomerLoad === 'function') await window.kourCustomerLoad(true);
-            } catch (customerError) {
-                showAlert('Buyer / Brand was not added to Customer Directory, so the sample was not saved. ' + (customerError.message || customerError), true);
-                return;
-            }
 
-            if (existingIdx >= 0) {
-                samples[existingIdx] = sampleObj;
-            } else {
-                samples.unshift(sampleObj);
-            }
+                populateSampleBuyerFilter();
+                renderSampleCards();
+                closeSampleModal();
 
-            saveSamplesToLocalStorage();
-            syncSampleToGoogleSheets("UPSERT_SAMPLE", sampleObj);
-            populateSampleBuyerFilter();
-            renderSampleCards();
-            closeSampleModal();
-            showAlert("Sample record saved successfully!");
+                if (syncUrl) {
+                    // Apps Script web-app POST uses the existing text/plain/no-cors
+                    // transport. This confirms dispatch, not server-side processing.
+                    syncSampleToGoogleSheets('UPSERT_SAMPLE', sampleObj);
+                    showAlert('Sample record saved on this device. Google Sheets sync request sent.');
+                } else {
+                    showAlert('Sample record saved on this device. Connect Google Sheets in Settings to sync across devices.', true);
+                }
+            } catch (err) {
+                console.error('Sample save error:', err);
+                showAlert('Could not save the Sample Tech Record: ' + (err.message || err), true);
+            } finally {
+                if (saveBtn) {
+                    saveBtn.disabled = false;
+                    saveBtn.textContent = saveBtn.dataset.originalText || 'Save Sample Record';
+                    delete saveBtn.dataset.originalText;
+                }
+            }
         }
 
         function renderSampleRevisionsList() {
