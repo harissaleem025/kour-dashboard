@@ -4627,14 +4627,15 @@ function testFabricInventory() {
         }
 
         function updateSampleStats(list = samples) {
-            document.getElementById('stat-sample-total').innerText = list.length;
-            const inDev = list.filter(s => s.status === 'In Development').length;
-            const revs = list.filter(s => s.status === 'Revision Requested' || s.status === 'Pending Comments').length;
-            const app = list.filter(s => s.status === 'Approved').length;
-
-            document.getElementById('stat-sample-indev').innerText = inDev;
-            document.getElementById('stat-sample-revisions').innerText = revs;
-            document.getElementById('stat-sample-approved').innerText = app;
+            const setText = (id, value) => {
+                const el = document.getElementById(id);
+                if (el) el.innerText = value;
+            };
+            const safeList = Array.isArray(list) ? list : [];
+            setText('stat-sample-total', safeList.length);
+            setText('stat-sample-indev', safeList.filter(s => s?.status === 'In Development').length);
+            setText('stat-sample-revisions', safeList.filter(s => s?.status === 'Revision Requested' || s?.status === 'Pending Comments').length);
+            setText('stat-sample-approved', safeList.filter(s => s?.status === 'Approved').length);
         }
 
         function filterSamples() {
@@ -4767,16 +4768,25 @@ function testFabricInventory() {
         }
 
         async function handleSampleSubmit(e) {
-            e.preventDefault();
+            if (e) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
 
             const form = document.getElementById('sample-form');
-            const saveBtn = form?.querySelector('button[type="submit"]');
+            if (!form) {
+                alert('Sample form could not be found. Please refresh the dashboard and try again.');
+                return;
+            }
+
+            const saveBtn = form.querySelector('button[type="submit"]');
             if (saveBtn?.disabled) return;
 
             const sampleId = document.getElementById('form-sample-id')?.value || '';
             const sampleRefNo = String(document.getElementById('sample-ref-no')?.value || '').trim();
             const styleName = String(document.getElementById('sample-style-name')?.value || '').trim();
             const buyer = getSampleBuyerValue();
+
             if (!sampleRefNo || !styleName || !buyer) {
                 showAlert('Please complete Sample Ref, Style / Item Name, and Buyer / Brand.', true);
                 return;
@@ -4829,33 +4839,44 @@ function testFabricInventory() {
             }
 
             try {
-                // Save locally first so a Customer Directory or network issue cannot
-                // prevent the Sample Tech Record itself from being saved.
-                if (existingIdx >= 0) samples[existingIdx] = sampleObj;
-                else samples.unshift(sampleObj);
+                // Persist the record first. Secondary UI refreshes and cloud sync must
+                // never make a successfully stored local record appear to have failed.
+                const nextSamples = Array.isArray(samples) ? samples.slice() : [];
+                if (existingIdx >= 0) nextSamples[existingIdx] = sampleObj;
+                else nextSamples.unshift(sampleObj);
 
-                saveSamplesToLocalStorage();
+                localStorage.setItem('apparel_samples', JSON.stringify(nextSamples));
+                samples = nextSamples;
 
-                const buyerDirectory = getBuyerDirectory();
-                if (!buyerDirectory.some(b => String(b).toLocaleLowerCase() === buyer.toLocaleLowerCase())) {
-                    saveBuyerDirectory([...buyerDirectory, buyer]);
+                try {
+                    const buyerDirectory = getBuyerDirectory();
+                    if (!buyerDirectory.some(b => String(b).toLocaleLowerCase() === buyer.toLocaleLowerCase())) {
+                        saveBuyerDirectory([...buyerDirectory, buyer]);
+                    }
+                } catch (buyerError) {
+                    console.warn('Sample saved; buyer directory update skipped:', buyerError);
                 }
 
-                populateSampleBuyerFilter();
-                renderSampleCards();
+                try {
+                    populateSampleBuyerFilter();
+                    renderSampleCards();
+                } catch (renderError) {
+                    console.error('Sample saved; list refresh failed:', renderError);
+                }
+
                 closeSampleModal();
+                showAlert('Sample record saved successfully on this device.');
 
                 if (syncUrl) {
-                    // Apps Script web-app POST uses the existing text/plain/no-cors
-                    // transport. This confirms dispatch, not server-side processing.
+                    // no-cors confirms dispatch only; the Apps Script response cannot
+                    // be inspected by the browser.
                     syncSampleToGoogleSheets('UPSERT_SAMPLE', sampleObj);
-                    showAlert('Sample record saved on this device. Google Sheets sync request sent.');
                 } else {
-                    showAlert('Sample record saved on this device. Connect Google Sheets in Settings to sync across devices.', true);
+                    showAlert('Sample record saved successfully on this device. Connect Google Sheets in Settings to sync across devices.', true);
                 }
             } catch (err) {
                 console.error('Sample save error:', err);
-                showAlert('Could not save the Sample Tech Record: ' + (err.message || err), true);
+                showAlert('Could not save the Sample Tech Record: ' + (err?.message || err), true);
             } finally {
                 if (saveBtn) {
                     saveBtn.disabled = false;
