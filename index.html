@@ -823,7 +823,7 @@ body:not(.kour-authenticated) #kour-sidebar,body:not(.kour-authenticated) #kour-
                             <option value="">All Statuses</option>
                             <option value="In Development">In Development</option>
                             <option value="Pending Comments">Pending Comments</option>
-                            <option value="Revision Requested">Revision Requested</option>
+                            <option value="Revision Requested">Revision Requested</option><option value="Ready">Ready</option><option value="Delivered">Delivered</option>
                             <option value="Approved">Approved</option>
                             <option value="Rejected">Rejected</option>
                         </select>
@@ -1480,7 +1480,7 @@ body:not(.kour-authenticated) #kour-sidebar,body:not(.kour-authenticated) #kour-
                             <select id="sample-status" required onchange="toggleCustomSampleStatus(this.value)" class="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-2 focus:ring-indigo-500">
                                 <option value="In Development">In Development</option>
                                 <option value="Pending Comments">Pending Comments</option>
-                                <option value="Revision Requested">Revision Requested</option>
+                                <option value="Revision Requested">Revision Requested</option><option value="Ready">Ready</option><option value="Delivered">Delivered</option>
                                 <option value="Approved">Approved</option>
                                 <option value="Rejected">Rejected</option>
                             </select>
@@ -1490,6 +1490,7 @@ body:not(.kour-authenticated) #kour-sidebar,body:not(.kour-authenticated) #kour-
                             <label class="block text-[11px] font-bold text-slate-700 mb-1">Target / Delivery Date</label>
                             <input type="date" id="sample-target-date" class="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-2 focus:ring-indigo-500">
                         </div>
+                        <div id="sample-delivered-wrap" class="hidden"><label class="block text-[11px] font-bold text-slate-700 mb-1">Delivered Date</label><input type="date" id="sample-delivered-date" class="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-2 focus:ring-indigo-500"></div>
                         <div>
                             <label class="block text-[11px] font-bold text-slate-700 mb-1">Base Size / Colorway</label>
                             <input type="text" id="sample-colorway" placeholder="e.g. Size M / Acid Black" class="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-2 focus:ring-indigo-500">
@@ -3741,6 +3742,11 @@ function testFabricInventory() {
                 return `${dateStr.getFullYear()}-${String(dateStr.getMonth()+1).padStart(2,'0')}-${String(dateStr.getDate()).padStart(2,'0')}`;
             }
             dateStr = String(dateStr).trim();
+            if (/^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:?\d{2})$/.test(dateStr)) { const d0 = new Date(dateStr); if (!isNaN(d0.getTime())) return `${d0.getFullYear()}-${String(d0.getMonth()+1).padStart(2,'0')}-${String(d0.getDate()).padStart(2,'0')}`; }
+            const dm = dateStr.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+            if (dm) { let a = +dm[1], b = +dm[2], y = +dm[3]; if (y < 100) y += 2000; if (b > 12 && a <= 12) { const t = a; a = b; b = t; } return `${y}-${String(b).padStart(2,'0')}-${String(a).padStart(2,'0')}`; }
+            if (/^\d{5}$/.test(dateStr)) { const ex = new Date(Math.round((+dateStr - 25569) * 864e5)); if (!isNaN(ex.getTime())) return `${ex.getUTCFullYear()}-${String(ex.getUTCMonth()+1).padStart(2,'0')}-${String(ex.getUTCDate()).padStart(2,'0')}`; }
+            if (/[A-Za-z]{3}/.test(dateStr) && !/^\d{4}-\d{2}-\d{2}/.test(dateStr)) { const dn = new Date(dateStr); if (!isNaN(dn.getTime())) return `${dn.getFullYear()}-${String(dn.getMonth()+1).padStart(2,'0')}-${String(dn.getDate()).padStart(2,'0')}`; }
             if (dateStr.includes('T')) dateStr = dateStr.split('T')[0];
             if (dateStr.includes(' ')) dateStr = dateStr.split(' ')[0];
             if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
@@ -4594,6 +4600,8 @@ function testFabricInventory() {
                 case 'In Development': return "bg-indigo-100 text-indigo-800 border-indigo-300";
                 case 'Revision Requested': return "bg-amber-100 text-amber-800 border-amber-300";
                 case 'Rejected': return "bg-red-100 text-red-800 border-red-300";
+                case 'Ready': return "bg-teal-100 text-teal-800 border-teal-300";
+                case 'Delivered': return "bg-violet-100 text-violet-800 border-violet-300";
                 default: return "bg-slate-100 text-slate-800 border-slate-300";
             }
         }
@@ -4602,7 +4610,7 @@ function testFabricInventory() {
             const select = document.getElementById('sample-filter-status');
             if (!select) return;
             const currentValue = String(select.value || '');
-            const defaults = ['In Development', 'Pending Comments', 'Revision Requested', 'Approved', 'Rejected'];
+            const defaults = ['In Development', 'Pending Comments', 'Revision Requested', 'Ready', 'Delivered', 'Approved', 'Rejected'];
             const customStatuses = [...new Set((Array.isArray(samples) ? samples : [])
                 .map(item => String(item?.status || '').trim())
                 .filter(status => status && !defaults.includes(status)))].sort((a, b) => a.localeCompare(b));
@@ -4774,7 +4782,7 @@ function testFabricInventory() {
         // SAMPLE MODAL, REVISIONS & ATTACHMENTS
         function toggleCustomSampleStatus(value){const el=document.getElementById('sample-custom-status');if(!el)return;const show=value==='__NEW_CUSTOM__';el.classList.toggle('hidden',!show);if(show)el.focus();}
         function getSampleStatusValue(){const s=document.getElementById('sample-status'),c=document.getElementById('sample-custom-status');return s&&s.value==='__NEW_CUSTOM__'?String(c?.value||'').trim():String(s?.value||'').trim();}
-        function populateSampleCustomStatuses(current){const s=document.getElementById('sample-status');if(!s)return;const defaults=['In Development','Pending Comments','Revision Requested','Approved','Rejected'];const custom=[...new Set((samples||[]).map(x=>String(x.status||'').trim()).filter(x=>x&&!defaults.includes(x)))];const all=[...defaults,...custom];const existing=String(current||'').trim();s.innerHTML=all.map(v=>`<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('')+'<option value="__NEW_CUSTOM__">+ Add Custom Status...</option>';if(existing&&all.includes(existing))s.value=existing;else if(existing){s.value='__NEW_CUSTOM__';const c=document.getElementById('sample-custom-status');if(c)c.value=existing;}else s.value=defaults[0];toggleCustomSampleStatus(s.value);}
+        function populateSampleCustomStatuses(current){const s=document.getElementById('sample-status');if(!s)return;const defaults=['In Development','Pending Comments','Revision Requested','Ready','Delivered','Approved','Rejected'];const custom=[...new Set((samples||[]).map(x=>String(x.status||'').trim()).filter(x=>x&&!defaults.includes(x)))];const all=[...defaults,...custom];const existing=String(current||'').trim();s.innerHTML=all.map(v=>`<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('')+'<option value="__NEW_CUSTOM__">+ Add Custom Status...</option>';if(existing&&all.includes(existing))s.value=existing;else if(existing){s.value='__NEW_CUSTOM__';const c=document.getElementById('sample-custom-status');if(c)c.value=existing;}else s.value=defaults[0];toggleCustomSampleStatus(s.value);}
 
         function populateSampleBuyerOptions(selectedBuyer = '') {
             const select = document.getElementById('sample-buyer-select');
@@ -4835,7 +4843,8 @@ function testFabricInventory() {
                     document.getElementById('sample-season').value = smp.season || '';
                     document.getElementById('sample-type').value = smp.sampleType;
                     populateSampleCustomStatuses(smp.status);
-                    document.getElementById('sample-target-date').value = smp.targetDate || '';
+                    document.getElementById('sample-target-date').value = toISODate(smp.targetDate) || '';
+                    { const dd = document.getElementById('sample-delivered-date'); if (dd) dd.value = toISODate(smp.deliveredDate) || ''; if (window.kourSampleSyncDelivered) window.kourSampleSyncDelivered(); }
                     document.getElementById('sample-colorway').value = smp.colorway || '';
                     document.getElementById('sample-fabric-spec').value = smp.fabricSpec || '';
                     document.getElementById('sample-pattern-notes').value = smp.patternNotes || '';
@@ -4927,6 +4936,7 @@ function testFabricInventory() {
                 sampleType: document.getElementById('sample-type')?.value || 'Proto Sample',
                 status: getSampleStatusValue() || 'In Development',
                 targetDate: document.getElementById('sample-target-date')?.value || '',
+                deliveredDate: document.getElementById('sample-delivered-date')?.value || '',
                 colorway: document.getElementById('sample-colorway')?.value || '',
                 fabricSpec: document.getElementById('sample-fabric-spec')?.value || '',
                 patternNotes: document.getElementById('sample-pattern-notes')?.value || '',
@@ -5015,7 +5025,7 @@ function testFabricInventory() {
                 div.innerHTML = `
                     <div class="sm:col-span-2">
                         <label class="block text-[9px] font-semibold text-slate-500 mb-1">Revision date</label>
-                        <input type="date" class="rev-date w-full border border-slate-300 rounded p-1.5 text-xs" value="${safe(rev.date || kourLocalTodayISO())}">
+                        <input type="date" class="rev-date w-full border border-slate-300 rounded p-1.5 text-xs" value="${safe(toISODate(rev.date) || kourLocalTodayISO())}">
                     </div>
                     <div class="sm:col-span-2">
                         <label class="block text-[9px] font-semibold text-slate-500 mb-1">Revision</label>
@@ -6182,7 +6192,7 @@ function testFabricInventory() {
                         id: String(row[0]), sampleRefNo: String(row[1] || ''),
                         styleName: String(row[2] || ''), buyer: String(row[3] || ''),
                         season: String(row[4] || ''), sampleType: String(row[5] || ''),
-                        status: String(row[6] || ''), targetDate: toISODate(row[7]),
+                        status: String(row[6] || ''), targetDate: toISODate(row[7]), deliveredDate: toISODate(row[18]),
                         colorway: String(row[8] || ''), fabricSpec: String(row[9] || ''),
                         patternNotes: String(row[10] || ''), images: Array.isArray(imgs) ? imgs : [],
                         revisions: Array.isArray(revs) ? revs : [],
@@ -6680,7 +6690,7 @@ function testFabricInventory() {
             return `<div class="df-field"><span>${label}</span><strong>${escapeHtml(value || '')}</strong></div>`;
         }
 
-        function handBoxes(values) {
+        function handBoxes(values, o) {
             return [...SIZES,...(o?getOrderSizeLabels(o).filter(sz=>!SIZES.includes(sz)):[])].map(sz => `<tr><th>${escapeHtml(sz)}</th><td>${values?.[sz] ?? sizeValueFor(values,sz) ?? ''}</td><td></td><td></td></tr>`).join('');
         }
 
@@ -6695,7 +6705,7 @@ function testFabricInventory() {
             const isPettyCash = type==='petty-cash-daily';
             const info = isPettyCash ? '' : `<div class="df-title">${type==='cutting'?'CUTTING DEPARTMENT FORM':type==='sewing-offline'?'SEWING / OFFLINE OUTPUT FORM':type==='finishing'?'FINISHING DEPARTMENT FORM':type==='packing'?'PACKING DEPARTMENT FORM':type==='fabric-inventory'?'FABRIC INVENTORY — PHYSICAL RECEIVING / STOCK FORM':'SAMPLE DEPARTMENT FORM'}</div><div class="df-grid">${formLine('Order No.',v('orderNo'))}${formLine('PO No.',v('poNo'))}${formLine('Buyer',v('buyer'))}${formLine('Item',v('item'))}${formLine('Colour',v('colour'))}${formLine('Line',v('line'))}${formLine('Order Date',v('date'))}${formLine('Expected / Delivery',v('deliveryDate'))}</div>`;
             let body='';
-            if(type==='cutting') body=`<h3 class="df-section">1. SIZE-WISE CUTTING RECORD</h3><table class="df-table"><thead><tr><th>Size</th><th>Planned Qty</th><th>Actual Cut Qty</th><th>Short / Excess</th></tr></thead><tbody>${handBoxes(o?.stages?.Cutting)}</tbody></table><div class="df-grid df-mt">${formLine('Fabric Received / Roll Nos.','')}${formLine('Fabric Shortage / Issue','')}${formLine('No. of Bundles','')}${formLine('Cutting Date','')}${formLine('Cutter / Supervisor','')}${formLine('Checked By','')}</div><div class="df-section">2. REMARKS / PROBLEMS</div><div class="df-lines"></div><div class="df-sign"><div>Prepared By / Cutter: __________________</div><div>Supervisor: __________________</div><div>Date: ____________</div></div>`;
+            if(type==='cutting') body=`<h3 class="df-section">1. SIZE-WISE CUTTING RECORD</h3><table class="df-table"><thead><tr><th>Size</th><th>Planned Qty</th><th>Actual Cut Qty</th><th>Short / Excess</th></tr></thead><tbody>${handBoxes(o?.stages?.Cutting, o)}</tbody></table><div class="df-grid df-mt">${formLine('Fabric Received / Roll Nos.','')}${formLine('Fabric Shortage / Issue','')}${formLine('No. of Bundles','')}${formLine('Cutting Date','')}${formLine('Cutter / Supervisor','')}${formLine('Checked By','')}</div><div class="df-section">2. REMARKS / PROBLEMS</div><div class="df-lines"></div><div class="df-sign"><div>Prepared By / Cutter: __________________</div><div>Supervisor: __________________</div><div>Date: ____________</div></div>`;
             if(type==='sewing-offline') body=`<h3 class="df-section">1. SEWING / OFFLINE — TODAY OUTPUT</h3><table class="df-table"><thead><tr><th>Size</th><th>REQ Qty</th><th>Today Sewing Output</th><th>Balance</th></tr></thead><tbody>${(o?getOrderSizeLabels(o):SIZES).map(sz=>{const q=getOrderSizeQty(o,'Req',sz)||'';return `<tr><th>${escapeHtml(sz)}</th><td>${q}</td><td></td><td></td></tr>`}).join('')}<tr><th>TOTAL</th><th></th><th></th><th></th></tr></tbody></table><div class="df-grid df-mt">${formLine('Today Date','')}${formLine('Shift / Time','')}${formLine('Sewing Line','')}${formLine('Sewing Operator / In-charge','')}${formLine('Supervisor','')}${formLine('QC / Checked By','')}</div><div class="df-section">2. TODAY SEWING PRODUCTION RECORD</div><table class="df-table"><thead><tr><th>Record</th><th>Value</th><th>Remarks</th></tr></thead><tbody><tr><td>Today Total Sewing Output</td><td></td><td></td></tr><tr><td>Rejected / Rework</td><td></td><td></td></tr><tr><td>Net Good Output</td><td></td><td></td></tr><tr><td>Pending Balance</td><td></td><td></td></tr></tbody></table><div class="df-section">3. REMARKS</div><div class="df-lines"></div><div class="df-sign"><div>Entered By: __________________</div><div>Sewing Supervisor: __________________</div><div>Date: __________________</div></div>`;
             if(type==='finishing') body=`<h3 class="df-section">1. FINISHING / OFFLINE PRODUCTION RECORD</h3><table class="df-table"><thead><tr><th>Size</th><th>Received Qty</th><th>Finished Qty</th><th>Reject / Rework</th><th>Balance</th></tr></thead><tbody>${(o?getOrderSizeLabels(o):SIZES).map(sz=>`<tr><th>${escapeHtml(sz)}</th><td>${getOrderSizeQty(o,'Offline',sz)||''}</td><td></td><td></td><td></td></tr>`).join('')}</tbody></table><div class="df-grid df-mt">${formLine('Received From Cutting / Previous Dept.','')}${formLine('Finishing Date','')}${formLine('Operator / Supervisor','')}${formLine('Quality Checked By','')}</div><div class="df-section">2. DEFECT / REWORK DETAILS</div><div class="df-lines"></div><div class="df-sign"><div>Finishing Supervisor: __________________</div><div>QC: __________________</div><div>Date: ____________</div></div>`;
             if(type==='packing') body=`<h3 class="df-section">1. PACKING QUANTITY</h3><table class="df-table"><thead><tr><th>Size</th><th>Required Qty</th><th>Packed Qty</th><th>Balance</th></tr></thead><tbody>${(o?getOrderSizeLabels(o):SIZES).map(sz=>`<tr><th>${escapeHtml(sz)}</th><td>${getOrderSizeQty(o,'Req',sz)||''}</td><td></td><td></td></tr>`).join('')}<tr><th>TOTAL</th><th></th><th></th><th></th></tr></tbody></table><div class="df-grid df-mt">${formLine('Packing Date','')}${formLine('Packing Supervisor','')}${formLine('Cartons Packed','')}${formLine('Pieces per Carton','')}${formLine('Total Pieces','')}</div><div class="df-section">2. REMARKS</div><div class="df-lines"></div><div class="df-sign"><div>Packed By: __________________</div><div>Checked By: __________________</div><div>Date: ____________</div></div>`;
@@ -9394,6 +9404,8 @@ textarea.rev-quality-note.k-grow{min-height:58px}
    if(low.length){const o=low[0];f.push({m:'sad',t:'Low stock: '+(o.x.color||o.x.fabricType||'fabric')+' only '+Math.round(o.b*100)/100+' '+(o.x.unit||'KG')+' left'+(low.length>1?' (+'+(low.length-1)+' more)':''),sign:'LOW STOCK'});}
    const hold=inv.filter(x=>/hold|damag/i.test(String(x.status||'')));
    if(hold.length)f.push({m:'shock',t:hold.length+' fabric roll'+(hold.length>1?'s':'')+' on Hold / Damaged',sign:'HOLD'});}catch(e){}
+  try{const sm=(typeof samples!=='undefined'?samples:[]),rd=sm.filter(x=>/^ready/i.test(String(x.status||''))).length;if(rd)f.push({m:'think',t:rd+' sample'+(rd>1?'s':'')+' Ready — send to buyer',sign:'SEND'});
+   const w=sm.filter(x=>/^delivered/i.test(String(x.status||''))&&x.deliveredDate&&kourDaysFromToday(x.deliveredDate)<=-7);if(w.length)f.push({m:'think',t:w.length+' delivered sample'+(w.length>1?'s':'')+' waiting for buyer comments 7+ days',sign:'FOLLOW UP'});}catch(e){}
   return f;}
  function busy(){return $$('.fixed.inset-0').some(e=>!e.classList.contains('hidden')&&e.id!=='k-sheet-bg'&&e.id!=='k-splash'&&getComputedStyle(e).display!=='none')||document.hidden||!pal||pal.dataset.m!=='idle'||Date.now()-lastT<40000;}
  function check(first){if(!first&&busy())return;const f=facts();lastT=Date.now();
@@ -9431,6 +9443,143 @@ textarea.rev-quality-note.k-grow{min-height:58px}
 })();
 </script>
 <!-- ===== END HARIS SMART ===== -->
+<!-- ===== SAMPLES ON THE PRODUCTION CALENDAR (Ready / Delivered aware) ===== -->
+<style id="kour-samplecal-css">
+.kour-cal-event.sample{background:#fdf2f8;color:#be185d;border-left:3px solid #ec4899}
+.kour-cal-event.sample.overdue{background:#fee2e2;color:#b91c1c;border-left-color:#dc2626}
+.kour-cal-event.sample.ready{background:#ccfbf1;color:#0f766e;border-left-color:#14b8a6}
+.kour-cal-event.sample.done{background:#f1f5f9;color:#64748b;border-left-color:#94a3b8;opacity:.75}
+.k-trk{display:inline-flex;gap:3px;vertical-align:middle}.k-trk i{width:9px;height:9px;border-radius:50%;background:#e2e8f0;display:block}.k-trk i.on{background:#ec4899}.k-trk.ok i.on{background:#22c55e}.k-trk.bad i.on{background:#dc2626}
+</style>
+<script id="kour-samplecal-js">
+(function(){
+ if(window.__ksc||typeof window.renderProductionCalendar!=='function')return;window.__ksc=1;
+ const $=id=>document.getElementById(id);
+ const ESC=s=>typeof escapeHtml==='function'?escapeHtml(s==null?'':String(s)):String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const FLOW=['In Development','Pending Comments','Revision Requested','Ready','Delivered','Approved'];
+ const DONE=s=>/^(delivered|approved|rejected|cancel|complete|closed|dispatched)/i.test(String(s||'').trim());
+ const READY=s=>/^ready/i.test(String(s||'').trim());
+ const iso=v=>kourCalendarISO(v);
+ const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v);}catch(e){}return null;};
+ const showDel=()=>ls('kShowDel')==='1';
+ const doneDate=s=>iso(s.deliveredDate)||iso(s.targetDate);
+ function mine(){const buyer=($('cal-filter-buyer')||{}).value||'',ord=($('cal-filter-order')||{}).value||'',dept=($('cal-filter-dept')||{}).value||'';
+  if(ord||dept)return {list:[],hidden:true};
+  return {list:(typeof samples!=='undefined'?samples:[]).filter(s=>!buyer||String(s.buyer||'').trim()===buyer),hidden:false};}
+ function trk(st){const i=FLOW.findIndex(x=>x.toLowerCase()===String(st||'').toLowerCase());
+  if(/rejected/i.test(st))return '<span class="k-trk bad">'+FLOW.map(()=>'<i class="on"></i>').join('')+'</span>';
+  if(i<0)return '';return '<span class="k-trk'+(i>=4?' ok':'')+'">'+FLOW.map((_,k)=>'<i'+(k<=i?' class="on"':'')+'></i>').join('')+'</span>';}
+ function ensureCards(){let c=$('cal-sample-card');if(c)return;const wl=$('production-calendar-workload-tbody');if(!wl)return;const anchor=wl.closest('.kour-card')||wl.parentElement;
+  c=document.createElement('div');c.id='cal-sample-card';c.className='kour-card p-5 bg-white border border-slate-200 rounded-2xl';
+  c.innerHTML='<div class="flex flex-wrap items-start justify-between gap-2"><div><div class="kour-section-title">Sample Timeline &amp; Tracking</div><div class="kour-card-sub mb-3" id="cal-sample-sub"></div></div><label class="text-[11px] font-bold text-slate-600 flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="cal-show-del"> Show delivered on calendar</label></div><div class="kour-phase-table-wrap"><table class="kour-phase-table"><thead><tr><th>Sample Ref</th><th>Style / Buyer</th><th>Type</th><th>Target Date</th><th>Status</th><th>Tracking</th></tr></thead><tbody id="cal-sample-tbody"></tbody></table></div>';
+  anchor.insertAdjacentElement('afterend',c);
+  const h=document.createElement('div');h.id='cal-sample-hist';h.className='kour-card p-5 bg-white border border-slate-200 rounded-2xl';
+  h.innerHTML='<div class="kour-section-title">Delivered Samples — History</div><div class="kour-card-sub mb-3" id="cal-hist-sub"></div><div class="kour-phase-table-wrap"><table class="kour-phase-table"><thead><tr><th>Sample Ref</th><th>Style / Buyer</th><th>Type</th><th>Target</th><th>Delivered</th><th>Delivery Result</th><th>Buyer Feedback</th></tr></thead><tbody id="cal-hist-tbody"></tbody></table></div>';
+  c.insertAdjacentElement('afterend',h);
+  const t=$('cal-show-del');t.checked=showDel();t.addEventListener('change',()=>{ls('kShowDel',t.checked?'1':'0');window.renderProductionCalendar();});
+  const g=$('production-calendar-grid'),lg=g&&g.nextElementSibling;if(lg&&lg.classList.contains('flex'))lg.insertAdjacentHTML('beforeend','<span><i class="fa-solid fa-square text-pink-300 mr-1"></i>Sample target</span><span><i class="fa-solid fa-square text-teal-300 mr-1"></i>Sample ready</span>');}
+ function layer(){const grid=$('production-calendar-grid');if(!grid)return;ensureCards();
+  const d=productionCalendarDate,y=d.getFullYear(),m=d.getMonth(),mk=y+'-'+String(m+1).padStart(2,'0'),today=kourTodayISO();
+  const {list,hidden}=mine(),sd=showDel();
+  const active=list.filter(s=>!DONE(s.status)&&iso(s.targetDate)),done=list.filter(s=>DONE(s.status));
+  /* calendar cells */
+  const first=new Date(y,m,1),start=new Date(y,m,1-first.getDay());
+  [].slice.call(grid.querySelectorAll('.kour-cal-day')).forEach((cell,i)=>{const dt=new Date(start);dt.setDate(start.getDate()+i);const k=iso(dt);
+   const evs=active.filter(s=>iso(s.targetDate)===k).map(s=>{const late=k<today,rd=READY(s.status);
+     return {cls:rd?(late?'overdue':'ready'):(late?'overdue':''),txt:rd?(late?'READY · SEND NOW':'READY — SEND IT'):(late?'OVERDUE':'SAMPLE DUE'),s};});
+   if(sd)done.filter(s=>doneDate(s)===k).forEach(s=>evs.push({cls:'done',txt:'✓ '+(s.status||'Delivered'),s}));
+   if(!evs.length)return;
+   const html=evs.slice(0,3).map(e=>'<span class="kour-cal-event sample '+e.cls+'" title="Sample '+ESC(e.s.sampleRefNo)+' · '+ESC(e.s.styleName)+' · '+ESC(e.s.status)+'">🧵 '+ESC(e.s.sampleRefNo||e.s.styleName||'Sample')+' · '+e.txt+'</span>').join('')+(evs.length>3?'<div class="text-[8px] text-pink-500">+'+(evs.length-3)+' more samples</div>':'');
+   const head=cell.querySelector('.flex');if(head)head.insertAdjacentHTML('afterend',html);else cell.insertAdjacentHTML('afterbegin',html);});
+  /* live timeline (not yet delivered) */
+  const rows=active.filter(s=>{const k=iso(s.targetDate);return k.slice(0,7)===mk||(k<today&&k.slice(0,7)<mk);})
+   .sort((a,b)=>(READY(b.status)-READY(a.status))||iso(a.targetDate).localeCompare(iso(b.targetDate)));
+  const nReady=list.filter(s=>READY(s.status)).length,late=active.filter(s=>iso(s.targetDate)<today).length,none=list.filter(s=>!DONE(s.status)&&!iso(s.targetDate)).length;
+  const sub=$('cal-sample-sub');if(sub)sub.textContent=hidden?'Hidden while an Order or Department filter is selected.':rows.length+' live sample'+(rows.length===1?'':'s')+' · '+nReady+' ready to send · '+late+' overdue'+(none?' · '+none+' without a target date':'');
+  const tb=$('cal-sample-tbody');if(tb)tb.innerHTML=rows.length?rows.map(s=>{const k=iso(s.targetDate),dd=kourDaysFromToday(k),rd=READY(s.status);
+   const badge=rd?'<span class="kour-badge '+(dd<0?'danger':'warn')+'">Ready — dispatch'+(dd<0?' ('+Math.abs(dd)+'d late)':'')+'</span>':'<span class="kour-badge '+(dd<0?'danger':dd<=3?'warn':'info')+'">'+(dd<0?Math.abs(dd)+'d overdue':dd===0?'Due today':dd+'d left')+'</span>';
+   return '<tr><td><b>'+ESC(s.sampleRefNo||'—')+'</b><div class="text-[9px] text-slate-400">'+ESC(s.season||'')+'</div></td><td>'+ESC(s.styleName||'—')+'<div class="text-[9px] text-slate-400">'+ESC(s.buyer||'')+'</div></td><td>'+ESC(s.sampleType||'—')+'</td><td>'+k+'</td><td>'+ESC(s.status||'—')+'</td><td>'+trk(s.status)+' '+badge+'</td></tr>';}).join(''):'<tr><td colspan="6" class="text-center py-8 text-slate-400">No live samples for this month. Delivered samples are in the history below.</td></tr>';
+  /* delivered history */
+  const hist=done.filter(s=>(doneDate(s)||'').slice(0,7)===mk).sort((a,b)=>doneDate(b).localeCompare(doneDate(a)));
+  const hs=$('cal-hist-sub');if(hs)hs.textContent=hidden?'Hidden while an Order or Department filter is selected.':hist.length+' delivered / closed sample'+(hist.length===1?'':'s')+' in this month';
+  const hb=$('cal-hist-tbody');if(hb)hb.innerHTML=hist.length?hist.map(s=>{const tg=iso(s.targetDate),dv=iso(s.deliveredDate);let res='<span class="text-slate-400">—</span>';
+   if(tg&&dv){const df=Math.round((Date.parse(dv)-Date.parse(tg))/864e5);res='<span class="kour-badge '+(df>0?'danger':'info')+'">'+(df>0?df+'d late':df<0?Math.abs(df)+'d early':'On time')+'</span>';}
+   let fb;const st=String(s.status||'');
+   if(/^delivered/i.test(st)){const w=dv?-kourDaysFromToday(dv):null;fb='<span class="kour-badge '+(w!==null&&w>=7?'warn':'info')+'">Waiting for buyer'+(w!==null?' · '+w+'d':'')+'</span>';}
+   else fb='<span class="kour-badge '+(/rejected/i.test(st)?'danger':'info')+'">'+ESC(st)+'</span>';
+   return '<tr><td><b>'+ESC(s.sampleRefNo||'—')+'</b></td><td>'+ESC(s.styleName||'—')+'<div class="text-[9px] text-slate-400">'+ESC(s.buyer||'')+'</div></td><td>'+ESC(s.sampleType||'—')+'</td><td>'+(tg||'—')+'</td><td>'+(dv||'—')+'</td><td>'+res+'</td><td>'+fb+'</td></tr>';}).join(''):'<tr><td colspan="7" class="text-center py-8 text-slate-400">No delivered samples in this month.</td></tr>';}
+ const og=window.renderProductionCalendar;
+ window.renderProductionCalendar=function(){const r=og.apply(this,arguments);try{layer();}catch(e){console.warn('sample calendar',e);}return r;};
+ const sv=window.saveSamplesToLocalStorage;
+ if(typeof sv==='function')window.saveSamplesToLocalStorage=function(){const r=sv.apply(this,arguments);try{const s=$('section-production-calendar');if(s&&!s.classList.contains('hidden'))window.renderProductionCalendar();}catch(e){}return r;};
+ /* Delivered Date field in the sample form */
+ function syncDel(auto){const st=$('sample-status'),w=$('sample-delivered-wrap'),inp=$('sample-delivered-date');if(!st||!w||!inp)return;
+  const v=String(st.value==='__NEW_CUSTOM__'?($('sample-custom-status')||{}).value:st.value).trim();const show=/^(delivered|approved|rejected)/i.test(v);
+  w.classList.toggle('hidden',!show);if(!show)inp.value='';else if(auto&&/^delivered/i.test(v)&&!inp.value)inp.value=kourTodayISO();}
+ document.addEventListener('change',e=>{if(e.target&&e.target.id==='sample-status')syncDel(true);});
+ window.kourSampleSyncDelivered=()=>syncDel(false);
+ const op=window.populateSampleCustomStatuses;if(typeof op==='function')window.populateSampleCustomStatuses=function(){const r=op.apply(this,arguments);syncDel(false);return r;};
+ try{const s=$('section-production-calendar');if(s&&!s.classList.contains('hidden'))window.renderProductionCalendar();}catch(e){}
+})();
+</script>
+<!-- ===== END SAMPLES ON CALENDAR ===== -->
+
+<style id="kour-date-css">
+input[type=date]{min-height:34px;cursor:pointer;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%231c2243' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='3'/%3E%3Cpath d='M16 2v4M8 2v4M3 10h18'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center;background-size:15px;padding-right:32px!important}
+input[type=date]::-webkit-calendar-picker-indicator{opacity:0;position:absolute;right:0;width:34px;height:100%;cursor:pointer}
+#k-cal{position:fixed;z-index:100002;width:300px;background:#fff;border-radius:20px;box-shadow:0 22px 54px rgba(16,19,31,.38),0 0 0 1px rgba(28,34,67,.08);padding:12px;font:600 12px Manrope,sans-serif;color:#10131f;display:none;animation:k-fade .18s ease both;user-select:none}
+#k-cal.on{display:block}
+#k-cal.sheet{left:50%!important;top:auto!important;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(92vw,340px)}
+#k-cal .kc-h{display:flex;gap:6px;align-items:center;margin-bottom:10px}
+#k-cal .kc-h button{width:34px;height:34px;border:0;border-radius:11px;background:#10131f;color:#ffb020;font:800 18px/1 Manrope,sans-serif;cursor:pointer}
+#k-cal .kc-h select{flex:1;min-width:0;height:34px;border:1px solid #d6dbe9;border-radius:11px;padding:0 6px;font:700 12px Manrope,sans-serif;background:#f6f8fc;color:#10131f}
+#k-cal .kc-w,#k-cal .kc-g{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}
+#k-cal .kc-w span{font:800 10px Manrope,sans-serif;color:#8b93b8;padding:4px 0}
+#k-cal .kc-g button{height:36px;border:0;border-radius:11px;background:transparent;font:700 13px Manrope,sans-serif;color:#10131f;cursor:pointer;transition:background .15s,transform .2s var(--k-spring)}
+#k-cal .kc-g button:hover{background:#eef1f8;transform:scale(1.08)}
+#k-cal .kc-g button.td{box-shadow:inset 0 0 0 2px #ffb020}
+#k-cal .kc-g button.on{background:linear-gradient(135deg,#ffc94d,#ff9d00);box-shadow:0 4px 10px rgba(255,157,0,.4);font-weight:900}
+#k-cal .kc-g button:disabled{opacity:.28;cursor:not-allowed;transform:none;background:transparent}
+#k-cal .kc-f{display:flex;justify-content:space-between;margin-top:10px;padding-top:8px;border-top:1px solid #eceff6}
+#k-cal .kc-f button{border:0;background:none;color:#4338ca;font:800 12px Manrope,sans-serif;padding:6px 8px;border-radius:8px;cursor:pointer}
+#k-cal .kc-f button:hover{background:#eef1f8}
+@media print{#k-cal{display:none!important}}
+</style>
+<script id="kour-date-js">
+(function(){
+ if(window.__kcal)return;window.__kcal=1;
+ if(/iphone|ipad|ipod/i.test(navigator.userAgent))return; /* iOS already has a good native picker */
+ const pad=n=>String(n).padStart(2,'0'),iso=(y,m,d)=>y+'-'+pad(m+1)+'-'+pad(d),MN=[];
+ for(let i=0;i<12;i++)MN.push(new Date(2000,i,1).toLocaleDateString('en',{month:'long'}));
+ const box=document.createElement('div');box.id='k-cal';box.className='no-print';document.body.appendChild(box);
+ let el=null,vy=0,vm=0;
+ function render(){const t=new Date(),ti=iso(t.getFullYear(),t.getMonth(),t.getDate()),sel=el.value,mn=el.min||'',mx=el.max||'';
+  const off=(new Date(vy,vm,1).getDay()+6)%7,dim=new Date(vy,vm+1,0).getDate();let ys='';
+  for(let y=Math.min(vy,t.getFullYear())-8;y<=Math.max(vy,t.getFullYear())+10;y++)ys+='<option value="'+y+'"'+(y===vy?' selected':'')+'>'+y+'</option>';
+  let h='<div class="kc-h"><button type="button" data-a="prev" aria-label="Previous month">‹</button><select data-a="m">'+MN.map((n,i)=>'<option value="'+i+'"'+(i===vm?' selected':'')+'>'+n+'</option>').join('')+'</select><select data-a="y">'+ys+'</select><button type="button" data-a="next" aria-label="Next month">›</button></div><div class="kc-w">'+['Mo','Tu','We','Th','Fr','Sa','Su'].map(d=>'<span>'+d+'</span>').join('')+'</div><div class="kc-g">';
+  for(let i=0;i<off;i++)h+='<i></i>';
+  for(let d=1;d<=dim;d++){const v=iso(vy,vm,d),dis=(mn&&v<mn)||(mx&&v>mx);h+='<button type="button" data-d="'+v+'" class="'+(v===sel?'on ':'')+(v===ti?'td':'')+'"'+(dis?' disabled':'')+'>'+d+'</button>';}
+  box.innerHTML=h+'</div><div class="kc-f"><button type="button" data-a="today">Today</button><button type="button" data-a="clear">Clear</button><button type="button" data-a="close">Close</button></div>';}
+ function place(){if(!el)return;const r=el.getBoundingClientRect();box.classList.toggle('sheet',innerWidth<640);if(innerWidth<640){box.style.left='';box.style.top='';return;}
+  const w=300,hgt=box.offsetHeight||330;let L=Math.max(8,Math.min(innerWidth-w-8,r.left)),T=r.bottom+6;if(T+hgt>innerHeight-8)T=Math.max(8,r.top-hgt-6);box.style.left=L+'px';box.style.top=T+'px';}
+ function open(inp){el=inp;const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(inp.value||'');const d=m?new Date(+m[1],+m[2]-1,+m[3]):new Date();vy=d.getFullYear();vm=d.getMonth();render();box.classList.add('on');place();}
+ function close(){box.classList.remove('on');el=null;}
+ function set(v){if(!el)return;el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));close();}
+ document.addEventListener('click',e=>{const t=e.target;if(t&&t.tagName==='INPUT'&&t.type==='date'&&!t.readOnly&&!t.disabled){e.preventDefault();if(el===t&&box.classList.contains('on'))return;open(t);}},true);
+ document.addEventListener('mousedown',e=>{if(box.classList.contains('on')&&!box.contains(e.target)&&!(e.target.tagName==='INPUT'&&e.target.type==='date'))close();},true);
+ document.addEventListener('touchstart',e=>{if(box.classList.contains('on')&&!box.contains(e.target)&&!(e.target.tagName==='INPUT'&&e.target.type==='date'))close();},{passive:true,capture:true});
+ addEventListener('keydown',e=>{if(e.key==='Escape')close();},true);
+ addEventListener('resize',place);addEventListener('scroll',e=>{if(!box.contains(e.target))place();},true);
+ box.addEventListener('mousedown',e=>{if(!e.target.closest('select'))e.preventDefault();});
+ box.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!el)return;const a=b.dataset.a;
+  if(b.dataset.d)return set(b.dataset.d);
+  if(a==='prev'){if(--vm<0){vm=11;vy--;}render();}else if(a==='next'){if(++vm>11){vm=0;vy++;}render();}
+  else if(a==='today'){const t=new Date();set(iso(t.getFullYear(),t.getMonth(),t.getDate()));}
+  else if(a==='clear')set('');else if(a==='close')close();});
+ box.addEventListener('change',e=>{const s=e.target;if(!s.dataset)return;if(s.dataset.a==='m')vm=+s.value;if(s.dataset.a==='y')vy=+s.value;render();});
+})();
+</script>
+
 
 
 
