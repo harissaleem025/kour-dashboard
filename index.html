@@ -6934,9 +6934,9 @@ function testFabricInventory() {
             currentOrderImageData = currentOrderImages[0]?.url || '';
             renderOrderImagePreview();
             document.getElementById('form-pattern-number').value = source.patternNumber || '';
-            document.getElementById('form-expected-qty').value = source.expectedQty || '';
+            document.getElementById('form-expected-qty').value = '';
             document.getElementById('form-expected-date').value = source.expectedDate ?? (source.deliveryDate || '');
-            document.getElementById('form-approx-gross').value = source.approxGross || '';
+            document.getElementById('form-approx-gross').value = '';
             ['main','inner'].forEach(which=>{
                 const f=source['fabric'+which.charAt(0).toUpperCase()+which.slice(1)]||{};
                 document.getElementById('form-fabric-'+which+'-name').value=f.name||'';
@@ -6949,8 +6949,9 @@ function testFabricInventory() {
             document.getElementById('form-alterations').value = source.alterations || '';
             currentOrderCustomSizes = Array.isArray(source.customSizes)?source.customSizes.slice():[];
             currentOrderVisibleSizes = Array.isArray(source.selectedSizes)?source.selectedSizes.slice():[...SIZES,...currentOrderCustomSizes];
-            currentOrderStageCache = JSON.parse(JSON.stringify(source.stages||{}));
-            buildModalStagesRows(source.stages||{});
+            currentOrderStageCache = {};
+            buildModalStagesRows({});
+            recalcModalTotals();
             showAlert('Duplicate opened with new Order No. '+nextNo+'. Edit details and save; original order remains unchanged.');
         }
 
@@ -10628,6 +10629,78 @@ html:is([data-kt=dark],[data-kt=midnight],[data-kt=aero]) #gsm-calc{--s:#152033;
 #gsm-calc .gsm-grid input,#gsm-calc select{border:0;background:var(--s);color:var(--t);padding:10px;font-size:14px}#gsm-calc .gsm-grid input{flex:1;min-width:0;width:100%}#gsm-calc input[readonly]{background:#c99a3f33;font-weight:800}
 #gsm-calc .gsm-tube{margin-top:10px;font-weight:600}.gsm-out{font-size:22px;font-weight:800;margin:10px 0;min-height:28px}
 #gsm-calc button{border:1px solid var(--l);background:transparent;color:var(--t);border-radius:10px;padding:8px 18px;font-weight:700;font-size:12px;cursor:pointer}
+</style>
+<script id="qa-js">
+(function(){
+const $=id=>document.getElementById(id),esc=v=>String(v==null?'':v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const can=t=>{const b=document.querySelector('.kour-nav-btn[data-kour-tab="'+t+'"]');return !b||(!b.classList.contains('hidden')&&b.style.display!=='none');};
+const loggedIn=()=>{const a=$('kour-auth-screen');return !a||!a.getClientRects().length;};
+const modalOpen=()=>{const m=$('order-modal');return m&&!m.classList.contains('hidden');};
+const tab=t=>{if(!can(t))return false;switchTab(t);return true;};
+let dirty=false;
+function newOrder(){if(tab('orders'))openModal();}
+function duplicate(id){const src=orders.find(o=>String(o.id)===String(id));if(!src||!tab('orders'))return;
+ openModal(src.id);
+ $('form-order-id').value='';const no=$('form-order-no');no.value='';no.readOnly=false;no.classList.remove('bg-slate-100');
+ ['form-po-no','form-delivery-date','form-expected-date','form-approx-gross'].forEach(i=>{if($(i))$(i).value='';});
+ const d=new Date();$('form-date').value=new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+ currentOrderStageCache={};buildModalStagesRows({});$('form-expected-qty').value='';recalcModalTotals();dirty=true;
+ $('modal-title').textContent='Duplicate of '+src.orderNo+' — enter a new Order No.';no.focus();}
+/* Excel paste: click a size box and paste one or more copied rows; a header row of sizes is matched by name */
+document.addEventListener('paste',e=>{const c=e.target.closest&&e.target.closest('.stage-input');if(!c)return;
+ const text=e.clipboardData.getData('text').replace(/\r/g,'').replace(/\n+$/,'');if(!/[\t\n]/.test(text))return;e.preventDefault();
+ let rows=text.split('\n').map(r=>r.split('\t').map(x=>x.trim()));
+ const all=[...document.querySelectorAll('.stage-input')],stages=[...new Set(all.map(i=>i.dataset.stage))],sizes=all.filter(i=>i.dataset.stage===c.dataset.stage).map(i=>i.dataset.size);
+ const key=v=>v.toLowerCase().replace(/\s/g,''),head=rows.length>1&&rows[0].some(h=>sizes.some(z=>key(z)===key(h)))&&rows[0].some(h=>h&&isNaN(h))?rows.shift():null;
+ let n=0;rows.forEach((r,y)=>{const stage=stages[stages.indexOf(c.dataset.stage)+y];if(!stage)return;
+  r.forEach((v,x)=>{const size=head?sizes.find(z=>key(z)===key(head[x]||'')):sizes[sizes.indexOf(c.dataset.size)+x];
+   const q=Number(v.replace(/,/g,''));if(!size||v===''||!(q>=0))return;const el=all.find(i=>i.dataset.stage===stage&&i.dataset.size===size);if(el){el.value=Math.round(q);n++;}});});
+ dirty=true;if(window.recalcModalTotals)recalcModalTotals();showAlert(n+' quantities pasted. Check them before saving.',!n);});
+/* quick actions window */
+const dlg=document.createElement('dialog');dlg.id='qa';document.body.appendChild(dlg);
+const picked=new Set();
+function list(){const q=$('qa-q').value.toLowerCase();
+ const L=orders.filter(o=>(o.orderNo+' '+o.buyer+' '+o.item+' '+o.status).toLowerCase().includes(q));
+ $('qa-l').innerHTML=L.slice(0,100).map(o=>'<div class="qa-r"><label><input type="checkbox" value="'+esc(o.id)+'"'+(picked.has(String(o.id))?' checked':'')+'><span><b>'+esc(o.orderNo)+'</b> '+esc(o.buyer)+' · '+esc(o.item)+'<small>'+esc(o.status||'No status')+'</small></span></label><button data-dup="'+esc(o.id)+'">Duplicate</button></div>').join('')||'<p>No orders found.</p>';
+ $('qa-n').textContent=picked.size+' selected';}
+function quick(){if(!can('orders'))return;picked.clear();populateModalStatuses();
+ const opts=[...$('form-status').options].filter(o=>o.value&&o.value!=='__NEW_CUSTOM__').map(o=>'<option value="'+esc(o.value)+'">'+esc(o.textContent)+'</option>').join('');
+ dlg.innerHTML='<header><b>Quick actions</b><button data-x>Close</button></header><div class="qa-t"><button data-new>+ New order</button><input id="qa-q" placeholder="Filter by order, buyer, item or status"></div><div id="qa-l"></div><footer><span id="qa-n"></span><select id="qa-s" aria-label="New status">'+opts+'</select><button data-bulk>Update status</button></footer>';
+ list();dlg.showModal();}
+async function bulk(){const status=$('qa-s').value,L=orders.filter(o=>picked.has(String(o.id)));
+ if(!L.length||!status){showAlert('Select at least one order and a status.',true);return;}
+ if(!confirm('Set '+L.length+' order(s) to "'+status+'"?'))return;
+ L.forEach(o=>o.status=status);saveOrdersToLocalStorage();renderOrdersTable();dlg.close();showAlert('Updating '+L.length+' order(s)… keep this page open.');
+ for(const o of L){syncOrderToGoogleSheets('UPDATE',o);await new Promise(r=>setTimeout(r,900));}
+ showAlert(L.length+' order(s) sent to Google Sheets.');}
+dlg.addEventListener('click',e=>{const t=e.target;if(t.hasAttribute('data-x'))dlg.close();else if(t.hasAttribute('data-new')){dlg.close();newOrder();}else if(t.dataset.dup){dlg.close();duplicate(t.dataset.dup);}else if(t.hasAttribute('data-bulk'))bulk();});
+dlg.addEventListener('input',e=>{if(e.target.id==='qa-q')list();else if(e.target.type==='checkbox'){picked[e.target.checked?'add':'delete'](e.target.value);$('qa-n').textContent=picked.size+' selected';}});
+const help=document.createElement('dialog');help.id='qa-help';document.body.appendChild(help);
+help.innerHTML='<header><b>Keyboard shortcuts</b><button>Close</button></header><table>'+[['Alt + N','New order'],['Alt + Q','Quick actions'],['Alt + O','Orders'],['Alt + P','Production'],['Alt + S','Samples'],['Alt + F','Fabric inventory'],['Alt + G','GSM calculator'],['Ctrl + K','Search'],['Ctrl + S','Save the open order'],['Esc','Close a popup'],['?','Show this list']].map(r=>'<tr><td><kbd>'+r[0]+'</kbd></td><td>'+r[1]+'</td></tr>').join('')+'</table>';
+help.querySelector('button').onclick=()=>help.close();
+const fab=document.createElement('button');fab.id='qa-fab';fab.textContent='⚡ Quick actions';fab.onclick=quick;document.body.appendChild(fab);
+setInterval(()=>{fab.hidden=!loggedIn()||!can('orders')||modalOpen();},800);
+document.addEventListener('input',e=>{if(e.target.closest('#order-form'))dirty=true;});
+document.addEventListener('keydown',e=>{if(!loggedIn())return;const mod=e.ctrlKey||e.metaKey,typing=/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)||e.target.isContentEditable;
+ if(mod&&e.code==='KeyS'){e.preventDefault();if(modalOpen())$('order-form').requestSubmit();return;}
+ if(e.key==='Escape'&&modalOpen()){if(!dirty||confirm('Close without saving your changes?')){closeModal();dirty=false;}return;}
+ if(e.key==='?'&&!typing&&!mod){e.preventDefault();if(!help.open)help.showModal();return;}
+ if(!e.altKey||mod||modalOpen())return;
+ const A={KeyN:newOrder,KeyQ:quick,KeyO:()=>tab('orders'),KeyP:()=>tab('daily-production'),KeyS:()=>tab('sample'),KeyF:()=>tab('fabric-inventory'),
+  KeyG:()=>{if(tab('fabric-inventory'))setTimeout(()=>{const i=document.querySelector('#gsm-calc input');if(i){i.scrollIntoView({block:'center'});i.focus();}},200);}};
+ if(A[e.code]){e.preventDefault();dirty=false;A[e.code]();}});
+})();
+</script>
+<style id="qa-css">
+#qa-fab{position:fixed;right:18px;bottom:18px;z-index:40;border:0;border-radius:30px;padding:12px 18px;background:#1b2a47;color:#fff;font:800 13px Manrope,sans-serif;box-shadow:0 8px 24px #0005;cursor:pointer}#qa-fab[hidden]{display:none}
+#qa,#qa-help{width:min(620px,94vw);max-height:86vh;border:0;border-radius:16px;padding:0;background:#fff;color:#101828;font:13px Manrope,sans-serif;box-shadow:0 30px 80px #0008;margin:auto}
+#qa::backdrop,#qa-help::backdrop{background:#0b1220aa}
+#qa header,#qa-help header,#qa footer,.qa-t{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 16px;flex-wrap:wrap}
+#qa header,#qa-help header{background:#1b2a47;color:#fff;font-size:15px}
+#qa button,#qa-help button{border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:#101828;padding:7px 12px;font:700 12px Manrope,sans-serif;cursor:pointer}
+#qa input:not([type=checkbox]),#qa select{border:1px solid #cbd5e1;border-radius:9px;padding:8px 10px;background:#fff;color:#101828}#qa-q{flex:1;min-width:180px}
+#qa-l{max-height:44vh;overflow:auto;padding:0 16px}.qa-r{display:flex;gap:10px;align-items:center;border-top:1px solid #eef1f5;padding:8px 0}.qa-r label{flex:1;display:flex;gap:10px;align-items:center;min-width:0}.qa-r small{display:block;color:#667085}
+#qa footer{border-top:1px solid #e5e9f0}#qa-help table{width:100%;padding:8px 16px;display:table}#qa-help td{padding:6px 16px}kbd{border:1px solid #cbd5e1;border-bottom-width:3px;border-radius:6px;padding:2px 8px;font-weight:700}
 </style>
 </body>
 </html>
