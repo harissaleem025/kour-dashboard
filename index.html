@@ -1682,6 +1682,19 @@ body:not(.kour-authenticated) #kour-sidebar,body:not(.kour-authenticated) #kour-
                             </div>
                             <div id="spec-size-visibility-controls" class="flex flex-wrap gap-2"></div>
                         </div>
+                        <div id="spec-size-change-box" class="mb-3 rounded-lg border-2 border-rose-300 bg-rose-50 p-3">
+                            <h5 class="text-xs font-extrabold text-rose-900"><i class="fa-solid fa-right-left mr-1"></i> CHANGE SPEC SIZE (all revisions at once)</h5>
+                            <p class="text-[10px] text-rose-800 mb-2">Sample size changed (e.g. S &rarr; M)? Move every measurement (Target + Actual) from one size to another in <b>ALL saved REVs</b> in one click. No retyping.</p>
+                            <div class="flex flex-wrap items-end gap-2">
+                                <div><label class="block text-[10px] font-bold text-slate-700 mb-1">From size</label><select id="spec-size-move-from" class="border rounded-lg px-3 py-2 text-xs font-bold bg-white"></select></div>
+                                <div class="pb-2 text-rose-700 font-black">&rarr;</div>
+                                <div><label class="block text-[10px] font-bold text-slate-700 mb-1">To size</label><select id="spec-size-move-to" class="border rounded-lg px-3 py-2 text-xs font-bold bg-white"></select></div>
+                                <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 pb-2"><input type="checkbox" id="spec-size-move-keep" class="accent-rose-700"> Keep old size too (copy)</label>
+                                <button type="button" onclick="applySpecSizeChange()" class="px-4 py-2 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-extrabold">Change Size in All REVs</button>
+                                <button type="button" id="spec-size-undo-btn" onclick="undoSpecSizeChange()" class="hidden px-3 py-2 rounded-lg border border-rose-300 bg-white text-rose-800 text-xs font-bold">Undo last change</button>
+                            </div>
+                            <p id="spec-size-change-status" class="text-[10px] font-semibold text-rose-900 mt-2"></p>
+                        </div>
                         <div class="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-white p-2">
                             <label for="spec-pom-unit" class="text-[10px] font-bold text-slate-700">POM INPUT UNIT</label>
                             <select id="spec-pom-unit" class="border rounded-lg px-3 py-2 text-xs font-bold bg-white">
@@ -5524,6 +5537,7 @@ function testFabricInventory() {
 
         function renderSpecPomRows() {
             updateSpecSizeLabels();
+            refreshSpecSizeMoveOptions();
             const tbody = document.getElementById('spec-pom-tbody');
             tbody.innerHTML = '';
 
@@ -5594,6 +5608,155 @@ function testFabricInventory() {
                 const last=inputs[Math.min(n-1,inputs.length-1)];if(last)last.focus();
             });
         })();
+
+        // ===== CHANGE SPEC SIZE ACROSS ALL REVISIONS (e.g. S -> M) =====
+        const SPEC_BASE_FIELDS = {xs:['xs','targetXs','actualXs'], s:['s','targetS','actualS'], m:['m','targetM','actualM'], l:['l','targetL','actualL'], xl:['xl','targetXl','actualXl'], '2xl':['2xl','target2xl','actual2xl'], '3xl':['3xl','target3xl','actual3xl']};
+        let specSizeChangeBackup = null;
+
+        function specAllSizeLabelsForSample(smp) {
+            const labels = [...SIZES];
+            const addCustom = arr => (Array.isArray(arr) ? arr : []).forEach(l => { if (l && !labels.some(x => sizeKey(x) === sizeKey(l))) labels.push(l); });
+            addCustom(currentSpecCustomSizes); addCustom(smp && smp.specSizes);
+            ((smp && smp.specVersions) || []).forEach(v => addCustom(v.customSizes));
+            return labels;
+        }
+        function specCellGet(row, k) {
+            const f = SPEC_BASE_FIELDS[k];
+            if (f) { const t = row[f[1]] ?? row[f[0]] ?? ''; return { t: String(t), a: String(row[f[2]] ?? '') }; }
+            const v = (row.customSizes && row.customSizes[k]) || {};
+            return { t: String(v.target ?? ''), a: String(v.actual ?? '') };
+        }
+        function specCellSet(row, k, t, a) {
+            const f = SPEC_BASE_FIELDS[k];
+            if (f) { row[f[0]] = t; row[f[1]] = t; row[f[2]] = a; return; }
+            row.customSizes = row.customSizes && typeof row.customSizes === 'object' ? row.customSizes : {};
+            row.customSizes[k] = { target: t, actual: a };
+        }
+        function refreshSpecSizeMoveOptions() {
+            const fromEl = document.getElementById('spec-size-move-from'), toEl = document.getElementById('spec-size-move-to');
+            if (!fromEl || !toEl) return;
+            const smp = samples.find(s => s.id === (document.getElementById('spec-sample-id')?.value || activeTechSpecSampleId));
+            const labels = specAllSizeLabelsForSample(smp);
+            const prevFrom = fromEl.value, prevTo = toEl.value;
+            const html = labels.map(l => `<option value="${escapeHtml(sizeKey(l))}">${escapeHtml(String(l).toUpperCase())}</option>`).join('');
+            fromEl.innerHTML = html; toEl.innerHTML = html;
+            const keys = labels.map(sizeKey);
+            const firstVisible = labels.map(sizeKey).find(k => visibleSpecSizes.has(k)) || 's';
+            fromEl.value = keys.includes(prevFrom) ? prevFrom : firstVisible;
+            toEl.value = keys.includes(prevTo) ? prevTo : (firstVisible === 'm' ? 'l' : 'm');
+            const undoBtn = document.getElementById('spec-size-undo-btn');
+            if (undoBtn) undoBtn.classList.toggle('hidden', !(specSizeChangeBackup && specSizeChangeBackup.sampleId === smp?.id));
+        }
+        function specMoveSizeInChart(chart, from, to, keep) {
+            let moved = 0, overwritten = 0;
+            (chart || []).forEach(row => {
+                const src = specCellGet(row, from);
+                const dst = specCellGet(row, to);
+                if (!src.t && !src.a) return;
+                if (dst.t || dst.a) overwritten++;
+                specCellSet(row, to, src.t, src.a);
+                if (!keep) specCellSet(row, from, '', '');
+                moved++;
+            });
+            return { moved, overwritten };
+        }
+        function specMoveSizeInVersion(v, from, to, toLabel, keep) {
+            const norm = arr => (Array.isArray(arr) ? arr.slice() : []);
+            const isBase = k => !!SPEC_BASE_FIELDS[k];
+            if (Array.isArray(v.visibleSizes)) {
+                let vis = norm(v.visibleSizes);
+                if (!keep) vis = vis.filter(l => sizeKey(l) !== from);
+                if (!vis.some(l => sizeKey(l) === to)) vis.push(toLabel);
+                v.visibleSizes = vis;
+            }
+            if (Array.isArray(v.customSizes)) {
+                let cs = norm(v.customSizes);
+                if (!keep && !isBase(from)) cs = cs.filter(l => sizeKey(l) !== from);
+                if (!isBase(to) && !cs.some(l => sizeKey(l) === to)) cs.push(toLabel);
+                v.customSizes = cs;
+            }
+        }
+        function applySpecSizeChange() {
+            const sampleId = document.getElementById('spec-sample-id')?.value;
+            const smp = samples.find(s => s.id === sampleId);
+            if (!smp) { alert('Please select a sample first.'); return; }
+            const from = document.getElementById('spec-size-move-from').value;
+            const to = document.getElementById('spec-size-move-to').value;
+            const keep = document.getElementById('spec-size-move-keep').checked;
+            if (!from || !to || from === to) { alert('Please choose two different sizes (From and To).'); return; }
+            const labels = specAllSizeLabelsForSample(smp);
+            const labelOf = k => labels.find(l => sizeKey(l) === k) || k;
+            const fromU = String(labelOf(from)).toUpperCase(), toU = String(labelOf(to)).toUpperCase();
+
+            // 1) Keep what is currently typed in the open revision (do not touch hidden sizes).
+            smp.specVersions = Array.isArray(smp.specVersions) ? smp.specVersions : [];
+            const activeRev = Number(activeTechSpecVersion) || 1;
+            const live = gatherSpecPomRowsData();
+            const activeVer = smp.specVersions.find(v => Number(v.revision) === activeRev);
+            if (activeVer && Array.isArray(activeVer.chart)) {
+                if (activeVer.chart.length === live.length) {
+                    const selected = new Set(selectedSpecSizeLabels().map(sizeKey));
+                    live.forEach((lr, i) => {
+                        const saved = activeVer.chart[i];
+                        saved.pom = lr.pom; saved.tol = lr.tol;
+                        selected.forEach(k => { const c = specCellGet(lr, k); specCellSet(saved, k, c.t, c.a); });
+                    });
+                } else { activeVer.chart = JSON.parse(JSON.stringify(live)); }
+            }
+
+            // 2) Work out what will change.
+            const targets = smp.specVersions.length ? smp.specVersions.map(v => ({ ref: v, name: 'REV ' + v.revision })) : [];
+            const countIn = chart => { let n = 0, o = 0; (chart || []).forEach(r => { const a = specCellGet(r, from), b = specCellGet(r, to); if (a.t || a.a) { n++; if (b.t || b.a) o++; } }); return { n, o }; };
+            let total = 0, over = 0; const revNames = [];
+            targets.forEach(t => { const c = countIn(t.ref.chart); if (c.n) { total += c.n; over += c.o; revNames.push(t.name); } });
+            const topChart = countIn(smp.specChart);
+            if (!targets.length) { total = topChart.n; over = topChart.o; revNames.push('current spec'); }
+            if (!total) { alert('No ' + fromU + ' measurements were found in any revision of this sample.'); return; }
+            const msg = (keep ? 'COPY ' : 'MOVE ') + fromU + ' → ' + toU + ' in: ' + revNames.join(', ') + '\n(' + total + ' measurement rows)' + (over ? '\n\nWARNING: ' + toU + ' already has values in ' + over + ' row(s). They will be overwritten.' : '') + '\n\nContinue?';
+            if (!confirm(msg)) return;
+
+            // 3) Backup for Undo, then apply to every revision + the main spec chart.
+            specSizeChangeBackup = { sampleId: smp.id, activeRev, data: JSON.parse(JSON.stringify({ specVersions: smp.specVersions, specChart: smp.specChart || [], specSizes: smp.specSizes || [], specVisibleSizes: smp.specVisibleSizes || [] })) };
+            const toLabel = labelOf(to);
+            targets.forEach(t => { specMoveSizeInChart(t.ref.chart, from, to, keep); specMoveSizeInVersion(t.ref, from, to, toLabel, keep); t.ref.updatedAt = new Date().toISOString(); });
+            specMoveSizeInChart(smp.specChart, from, to, keep);
+            if (Array.isArray(smp.specVisibleSizes)) { let vis = smp.specVisibleSizes.slice(); if (!keep) vis = vis.filter(l => sizeKey(l) !== from); if (!vis.some(l => sizeKey(l) === to)) vis.push(toLabel); smp.specVisibleSizes = vis; }
+            if (Array.isArray(smp.specSizes)) { let cs = smp.specSizes.slice(); if (!keep && !SPEC_BASE_FIELDS[from]) cs = cs.filter(l => sizeKey(l) !== from); if (!SPEC_BASE_FIELDS[to] && !cs.some(l => sizeKey(l) === to)) cs.push(toLabel); smp.specSizes = cs; }
+
+            specSizeAfterChange(smp, activeRev, (keep ? 'Copied ' : 'Moved ') + fromU + ' → ' + toU + ' in ' + (revNames.join(', ')) + ' (' + total + ' rows). Saved.');
+        }
+        function specSizeAfterChange(smp, activeRev, statusText) {
+            saveSamplesToLocalStorage();
+            try { syncSampleToGoogleSheets('UPSERT_SAMPLE', smp); } catch (e) { console.warn('Sample sync skipped:', e); }
+            renderSampleCards();
+            activeTechSpecVersion = activeRev;
+            const ver = (smp.specVersions || []).find(v => Number(v.revision) === activeRev) || (smp.specVersions || [])[0];
+            if (ver) {
+                currentSpecPomRows = JSON.parse(JSON.stringify(ver.chart || []));
+                currentSpecCustomSizes = Array.isArray(ver.customSizes) ? ver.customSizes.slice() : [];
+                visibleSpecSizes = new Set((Array.isArray(ver.visibleSizes) ? ver.visibleSizes : [...SIZES, ...currentSpecCustomSizes]).map(sizeKey));
+            } else {
+                currentSpecPomRows = JSON.parse(JSON.stringify(smp.specChart || []));
+                currentSpecCustomSizes = Array.isArray(smp.specSizes) ? smp.specSizes.slice() : [];
+                visibleSpecSizes = new Set((Array.isArray(smp.specVisibleSizes) ? smp.specVisibleSizes : [...SIZES, ...currentSpecCustomSizes]).map(sizeKey));
+            }
+            renderSpecPomRows();
+            refreshTechSpecVersionSelector();
+            if (ver) loadTechSpecVersionFields(ver);
+            const st = document.getElementById('spec-size-change-status'); if (st) st.textContent = statusText;
+            refreshSpecSizeMoveOptions();
+            showAlert(statusText);
+        }
+        function undoSpecSizeChange() {
+            const b = specSizeChangeBackup;
+            const smp = samples.find(s => s.id === (document.getElementById('spec-sample-id')?.value));
+            if (!b || !smp || b.sampleId !== smp.id) { alert('Nothing to undo for this sample.'); return; }
+            if (!confirm('Undo the last size change for this sample (all revisions)?')) return;
+            const d = JSON.parse(JSON.stringify(b.data));
+            smp.specVersions = d.specVersions; smp.specChart = d.specChart; smp.specSizes = d.specSizes; smp.specVisibleSizes = d.specVisibleSizes;
+            specSizeChangeBackup = null;
+            specSizeAfterChange(smp, b.activeRev, 'Last size change was undone and saved.');
+        }
 
         function addSpecPomRow() {
             gatherSpecPomRowsData();
