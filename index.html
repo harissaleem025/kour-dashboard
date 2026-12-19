@@ -11338,5 +11338,164 @@ document.addEventListener('keydown',e=>{if(!loggedIn())return;const mod=e.ctrlKe
 })();
 </script>
 
+<!-- ===== KOUR POPUP FIX: popups, bottom bar, back button ===== -->
+<style id="kour-mobile-fix-css">
+#k-ov-x{display:none}
+@media(max-width:1024px){
+ /* the bottom bar only ever hides for the on-screen keyboard (see script) - never stays stuck */
+ #k-bar.hide{transform:none}
+ #k-bar.kbd{transform:translateY(170%)!important;pointer-events:none}
+ /* while ANY popup / form / viewer is open: bottom bar + floating buttons step aside so Save / Cancel are reachable */
+ body.k-ov #k-bar{transform:translateY(170%)!important;pointer-events:none;animation:none!important;visibility:hidden}
+ body.k-ov #qa-fab,body.k-ov #kx-fab,body.k-ov #k-walk,body.k-ov .k-edge,body.k-ov #k-pal .k-say{display:none!important}
+ /* every popup sits above the sticky header, bar and floating buttons; the top strip is left free for the Close button */
+ .fixed.inset-0:not(.hidden):not(.kour-sidebar-overlay):not(#k-sheet-bg):not(#k-splash),.k-ov-top{z-index:100010!important}
+ .k-ov-top.k-ov-top.k-ov-top.k-ov-top{padding:calc(54px + env(safe-area-inset-top,0px)) 0 0 0!important;box-sizing:border-box}
+ .k-ov-top.k-ov-top.k-ov-top.k-ov-top>div:first-child{max-height:calc(100dvh - 54px - env(safe-area-inset-top,0px))!important;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-bottom:max(18px,env(safe-area-inset-bottom,0px))}
+ /* always-visible Close button (works for every popup, form and picture viewer) */
+ body.k-ov #k-ov-x{display:flex;position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);right:12px;z-index:100020;height:38px;padding:0 15px 0 12px;border-radius:19px;border:1px solid rgba(255,255,255,.22);background:#10131f;color:#fff;font:800 13px Manrope,system-ui,sans-serif;align-items:center;gap:7px;box-shadow:0 8px 22px rgba(0,0,0,.45);-webkit-tap-highlight-color:transparent}
+ body.k-ov #k-ov-x:active{transform:scale(.94)}
+ body.k-ov #k-ov-x i{font-size:15px;color:#ffc94d}
+ /* wide tables / form rows can scroll sideways instead of being cut off */
+ #section-packing .kour-card,#section-packing .overflow-x-auto,#section-packing [id*=packing-list]{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}
+ #section-forms .flex.flex-wrap{min-width:0;max-width:100%}
+ #section-forms select,#section-forms input{max-width:100%}
+}
+</style>
+<script id="kour-mobile-fix-js">
+(function(){
+ 'use strict';
+ if(window.__kourMobFix)return;window.__kourMobFix=true;
+ const mq=matchMedia('(max-width:1024px)'),B=document.body;
+ const $=(s,r)=>(r||document).querySelector(s);
+ const EX='#kour-auth-screen,#k-splash,#k-sheet-bg,#k-more,#k-bar,#k-ov-x,.kour-sidebar-overlay,#kour-ss,#k-thread,#k-ptr,#k-toast,#k-cal,#k-walk,#k-pal,#kx-fab,#qa-fab';
+ const CAND='.fixed,[role=dialog],[style*="fixed"],[id$="-modal"],[id$="-panel"],[id$="-lightbox"],[id$="-viewer"],[id$="-overlay"],[id$="-profile"]';
+ const btn=document.createElement('button');btn.id='k-ov-x';btn.type='button';btn.setAttribute('aria-label','Close');
+ btn.innerHTML='<i class="fa-solid fa-xmark"></i><span>Close</span>';B.appendChild(btn);
+
+ /* ---------- find open popups (any size/kind) ---------- */
+ function overlays(){
+  const out=[];if(!mq.matches)return out;
+  const W=innerWidth,H=innerHeight;
+  document.querySelectorAll(CAND).forEach(e=>{
+   if(e.matches(EX)||e.closest(EX))return;
+   const c=getComputedStyle(e);
+   if(c.position!=='fixed'||c.display==='none'||c.visibility==='hidden'||+c.opacity<.05||c.pointerEvents==='none')return;
+   const r=e.getBoundingClientRect();
+   if(r.width<W*.9||r.height<H*.9)return;
+   out.push(e);
+  });
+  return out.sort((a,b)=>(+getComputedStyle(a).zIndex||0)-(+getComputedStyle(b).zIndex||0));
+ };
+ const moreOpen=()=>{const m=$('#k-more');return !!(m&&m.classList.contains('on'));};
+ let pushed=0,ignore=0,cur=[];
+
+ function update(){
+  const list=overlays();
+  cur=list;
+  document.querySelectorAll('.k-ov-top').forEach(e=>{if(list.indexOf(e)<0)e.classList.remove('k-ov-top');});
+  list.forEach(e=>{if(!e.classList.contains('k-ov-top'))e.classList.add('k-ov-top');});
+  B.classList.toggle('k-ov',list.length>0);
+  obs.takeRecords();                         /* ignore the changes we just made */
+  syncHistory(list.length+(moreOpen()?1:0));
+  barSync();
+ }
+
+ /* ---------- Close button: use the popup's own close routine first, force-close only as a fallback ---------- */
+ function closeScore(b){
+  const t=(b.textContent||'').trim(),a=((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||'')+' '+(b.getAttribute('onclick')||'')+' '+(b.id||'')).toLowerCase();
+  const ico=b.querySelector('i');const ic=ico?ico.className:'';
+  let s=0;
+  if(/^(×|✕|✖|x|close|✕ close)$/i.test(t)||/fa-(xmark|times|circle-xmark|rectangle-xmark)/.test(ic))s=4;
+  else if(/close|dismiss/.test(a)||/^close/i.test(t))s=3;
+  else if(/^(cancel|back|done|ok)$/i.test(t)||/fa-arrow-left|fa-chevron-left/.test(ic))s=2;
+  else if(/hide|cancel/.test(a))s=1;
+  if(/delete|remove|save|submit|print|add/i.test(t+' '+a)&&s<4)s=0;
+  return s;
+ }
+ function closeTop(){
+  if(moreOpen()){const bg=$('#k-sheet-bg');if(bg){bg.click();return true;}}
+  const list=overlays();if(!list.length)return false;
+  const el=list[list.length-1];
+  let best=null,bs=0;
+  el.querySelectorAll('button,a,[role=button],[onclick]').forEach(b=>{
+   if(b.disabled)return;const r=b.getBoundingClientRect();if(r.width<4||r.height<4)return;
+   const s=closeScore(b);if(s>bs){bs=s;best=b;}
+  });
+  if(best){try{best.click();}catch(e){}}
+  setTimeout(()=>{
+   if(overlays().indexOf(el)<0)return;
+   /* the popup ignored its own close button: force it shut in the same style the app opened it */
+   if(!el.id||/position\s*:\s*fixed/.test(el.getAttribute('style')||'')&&!el.classList.contains('fixed'))el.remove();
+   else if(el.style.display&&el.style.display!=='none')el.style.display='none';
+   else{el.classList.add('hidden');el.classList.remove('flex');}
+   update();
+  },350);
+  return true;
+ }
+ btn.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();closeTop();setTimeout(update,120);});
+ /* Esc key (tablets with keyboard) */
+ addEventListener('keydown',e=>{if(e.key==='Escape'&&cur.length)closeTop();});
+
+ /* ---------- phone Back button: closes the popup first, then goes Home, then exits ---------- */
+ function syncHistory(depth){
+  if(!mq.matches)return;
+  if(depth>pushed){while(pushed<depth){try{history.pushState({kov:1},'');}catch(e){}pushed++;}}
+  else if(depth<pushed){const n=pushed-depth;pushed=depth;ignore++;try{history.go(-n);}catch(e){ignore=0;}}
+ }
+ let warnAt=0;
+ const curTab=()=>{try{return typeof kourCurrentTab==='string'?kourCurrentTab:'dashboard';}catch(e){return 'dashboard';}};
+ try{history.replaceState({kbase:1},'');history.pushState({ksent:1},'');}catch(e){}
+ addEventListener('popstate',()=>{
+  if(!mq.matches)return;
+  if(ignore){ignore=0;return;}
+  if(pushed>0){pushed--;if(!closeTop()){/* nothing to close: stay put */}setTimeout(update,150);return;}
+  /* no popup open: Back = go to Home first, then "press again to exit" */
+  if(curTab()!=='dashboard'){
+   try{switchTab('dashboard');}catch(e){}
+   try{history.pushState({ksent:1},'');}catch(e){}
+   return;
+  }
+  if(Date.now()-warnAt<2600){try{history.back();}catch(e){}return;}
+  warnAt=Date.now();
+  try{showAlert('Press Back again to exit');}catch(e){}
+  try{history.pushState({ksent:1},'');}catch(e){}
+ });
+
+ /* ---------- bottom bar: hide ONLY while the on-screen keyboard is really open ---------- */
+ let baseH=innerHeight;
+ function kbOpen(){const vv=window.visualViewport;baseH=Math.max(baseH,innerHeight);const h=vv?vv.height:innerHeight;return baseH-h>140;}
+ function barSync(){
+  const bar=$('#k-bar');if(!bar)return;
+  const a=document.activeElement;
+  const typing=!!a&&(a.tagName==='TEXTAREA'||a.tagName==='SELECT'||(a.tagName==='INPUT'&&!/^(checkbox|radio|button|submit|range|color|file|date|month|time|datetime-local)$/i.test(a.type)));
+  bar.classList.remove('hide');                         /* the old "hide on any focus" rule can never stick */
+  bar.classList.toggle('kbd',typing&&kbOpen());
+ }
+ ['focusin','focusout'].forEach(ev=>addEventListener(ev,()=>{setTimeout(barSync,60);setTimeout(barSync,400);},true));
+ if(window.visualViewport)visualViewport.addEventListener('resize',()=>{barSync();setTimeout(update,200);});
+ addEventListener('orientationchange',()=>{baseH=0;setTimeout(()=>{baseH=innerHeight;barSync();update();},400);});
+ addEventListener('resize',()=>{if(!kbOpen())baseH=innerHeight;});
+ ['touchend','click','pageshow'].forEach(ev=>addEventListener(ev,()=>setTimeout(barSync,250),{passive:true,capture:true}));
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){barSync();update();}});
+
+ /* ---------- watch for popups opening / closing ---------- */
+ let t=null;const soon=()=>{clearTimeout(t);t=setTimeout(update,60);};
+ const obs=new MutationObserver(recs=>{
+  for(const r of recs){
+   const n=r.target;
+   if(r.type==='childList'){soon();return;}
+   if(n.nodeType===1&&(n.matches(CAND)||n.id==='k-more')){soon();return;}
+  }
+ });
+ obs.observe(B,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style','hidden']});
+ mq.addEventListener&&mq.addEventListener('change',update);
+ setInterval(()=>{if(!document.hidden&&mq.matches)update();},2000);   /* safety net */
+ setTimeout(update,800);
+ window.__kourMobFixUpdate=update;
+})();
+</script>
+<!-- ===== END KOUR POPUP FIX ===== -->
+
 </body>
 </html>
