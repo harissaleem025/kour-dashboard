@@ -11000,6 +11000,205 @@ document.addEventListener('keydown',e=>{if(!loggedIn())return;const mod=e.ctrlKe
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wire);else wire();
 })();
 </script>
+<style id="kour-autosync-css">
+#sync-status-btn{position:relative}
+#sync-status-btn::after{content:"";position:absolute;top:3px;right:3px;width:9px;height:9px;border-radius:50%;background:var(--ks,#94a3b8);box-shadow:0 0 0 2px rgba(0,0,0,.28);pointer-events:none}
+#sync-status-btn[data-ks="syncing"]::after{animation:ks-pulse 1s ease-in-out infinite}
+@keyframes ks-pulse{50%{opacity:.3;transform:scale(.75)}}
+@media(prefers-reduced-motion:reduce){#sync-status-btn[data-ks="syncing"]::after{animation:none}}
+</style>
+<script id="kour-autosync-v2">
+/* KOUR AUTO SYNC v2
+   - Smart schedule: active section refreshes about every minute, everything every 5 minutes, paused while the tab is hidden
+   - Never refreshes while you are typing / a form is open; it waits and refreshes right after
+   - Waits for your own saves to reach Google Sheets, then pulls fresh data a few seconds later (sees other users' changes)
+   - Retries failed datasets, backs off when Google Sheets is unreachable, and reports partial sync
+   - Live status dot + tooltip on the Sheets button (green = synced, blue = syncing, amber = partial/offline, red = failing) */
+(function(){
+ 'use strict';
+ if(window.__kourSyncV2)return; window.__kourSyncV2=true;
+ const TICK_MS=20000, LIGHT_MS=60000, FULL_MS=300000, MIN_GAP=15000, WRITE_QUIET=4000, SOON_MS=6000, IDLE_POLL=6000, RESUME_MS=30000;
+ const S={state:'idle',last:null,ok:0,total:0,failed:[],fails:0,nextAt:0,lastRun:0,lastFull:0,pending:0,lastWrite:0,reason:''};
+ let running=false,soonT=null,idleT=null,tickT=null,told=false;
+ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+ const COLORS={ok:'#10b981',syncing:'#60a5fa',partial:'#f59e0b',fail:'#ef4444',offline:'#f59e0b',idle:'#94a3b8'};
+ const NAMES={orders:'Orders / Production / Fabric',samples:'Samples',gate:'Gate Pass',finance:'Petty Cash',pattern:'Pattern Inventory'};
+ const FN={orders:'fetchFromGoogleSheets',samples:'fetchSamplesFromGoogleSheets',gate:'fetchGatePassesFromGoogleSheets',finance:'fetchFinanceFromGoogleSheets',pattern:'fetchPatternInventory'};
+ const keyForTab=t=>t==='sample'?'samples':t==='gate-pass'?'gate':t==='finance'?'finance':t==='pattern-inventory'?'pattern':'orders';
+ const url=()=>{try{return typeof syncUrl==='string'?syncUrl:'';}catch(e){return '';}};
+ const loggedIn=()=>{try{return typeof authToken==='undefined'||!!authToken;}catch(e){return true;}};
+ const editing=()=>{try{return typeof kourDashboardIsBeingEdited==='function'&&kourDashboardIsBeingEdited();}catch(e){return false;}};
+ const rel=d=>{if(!d)return 'never';const s=Math.max(0,Math.round((Date.now()-d)/1000));if(s<45)return 'just now';const m=Math.round(s/60);if(m<60)return m+' min ago';return Math.round(m/60)+' h ago';};
+
+ function render(){
+  const b=document.getElementById('sync-status-btn'),t=document.getElementById('sync-status-text');
+  if(!b)return;
+  let st=S.state;
+  if(navigator.onLine===false)st='offline';
+  b.dataset.ks=st;b.style.setProperty('--ks',COLORS[st]||COLORS.idle);
+  const lines=[];
+  if(st==='offline')lines.push('Device is offline — your saved changes will be sent automatically when you are back online.');
+  else if(st==='syncing')lines.push('Syncing with Google Sheets…');
+  else if(st==='fail')lines.push('Cannot reach Google Sheets. Retrying automatically'+(S.nextAt>Date.now()?' in '+Math.ceil((S.nextAt-Date.now())/1000)+' s':'')+'.');
+  else if(st==='partial')lines.push('Partly synced ('+S.ok+'/'+S.total+'). Retrying: '+S.failed.map(k=>NAMES[k]).join(', '));
+  else if(st==='ok')lines.push('All data is up to date.');
+  if(S.last)lines.push('Last successful sync: '+rel(S.last)+' ('+S.last.toLocaleTimeString()+')');
+  lines.push('Click to open Google Sheets setup / check connection.');
+  b.title=lines.join('\n');
+  /* keep the label stable: the mascot reacts to every text change */
+  if(t){let label=null;
+   if(st==='ok')label='Sheets: Connected';
+   else if(st==='fail'||st==='offline')label='Sheets: Offline';
+   else if(st==='partial')label='Sheets: Partial sync';
+   if(label&&t.textContent!==label)t.textContent=label;}
+ }
+ function setState(s){S.state=s;render();}
+
+ async function pull(key){
+  const f=window[FN[key]];
+  if(typeof f!=='function')return true;
+  for(let i=0;i<2;i++){
+   try{const r=await f(true);if(r)return true;}catch(e){}
+   if(i===0)await sleep(1500);
+  }
+  return false;
+ }
+
+ function schedule(ms,reason){
+  clearTimeout(soonT);
+  soonT=setTimeout(()=>run(reason||'soon'),ms);
+ }
+ function waitForIdle(){
+  if(idleT)return;
+  idleT=setInterval(()=>{
+   if(!editing()){clearInterval(idleT);idleT=null;run('after-edit',true);}
+  },IDLE_POLL);
+ }
+
+ async function run(reason,force){
+  if(running||!url()||!loggedIn())return;
+  if(document.hidden)return;
+  if(navigator.onLine===false){render();return;}
+  const now=Date.now();
+  if(!force&&(now<S.nextAt||now-S.lastRun<MIN_GAP))return;
+  if(S.pending>0||now-S.lastWrite<WRITE_QUIET){schedule(WRITE_QUIET,reason);return;}
+  if(editing()){waitForIdle();return;}
+  running=true;
+  try{kourAutoSyncBusy=true;kourLastAutoSyncMs=now;}catch(e){}
+  S.lastRun=now;S.reason=reason||'';
+  const full=reason==='manual-full'||now-S.lastFull>=FULL_MS||S.failed.length===0&&!S.last;
+  let keys;
+  if(S.failed.length&&!full)keys=S.failed.slice();
+  else if(full)keys=['orders','samples','gate','finance','pattern'];
+  else {let tab='dashboard';try{tab=kourCurrentTab;}catch(e){}keys=[keyForTab(tab)];}
+  setState('syncing');
+  const res={};
+  try{
+   if(keys.includes('orders')){res.orders=await pull('orders');}
+   await Promise.all(keys.filter(k=>k!=='orders').map(async k=>{res[k]=await pull(k);}));
+  }catch(e){console.warn('KOUR auto sync',e);}
+  const failed=keys.filter(k=>!res[k]);
+  const okN=keys.length-failed.length;
+  if(full){S.lastFull=Date.now();S.total=keys.length;S.ok=okN;S.failed=failed;}
+  else{
+   /* light / retry run: merge into the previous result */
+   S.failed=S.failed.filter(k=>!keys.includes(k)).concat(failed);
+   S.total=5;S.ok=5-S.failed.length;
+  }
+  if(okN>0){
+   S.last=new Date();S.fails=0;S.nextAt=0;
+   try{kourSheetsVerified=true;kourSheetsCheckAt=new Date();kourLastSyncAt=S.last;}catch(e){}
+   if(S.failed.length){setState('partial');schedule(30000,'retry');}
+   else{setState('ok');if(told){told=false;try{showAlert('Google Sheets sync restored.');}catch(e){}}}
+  }else{
+   S.fails++;
+   const wait=Math.min(600000,30000*Math.pow(2,Math.min(S.fails-1,5)));
+   S.nextAt=Date.now()+wait;
+   try{kourSheetsVerified=false;kourSheetsCheckAt=new Date();}catch(e){}
+   setState('fail');
+   schedule(wait,'backoff');
+   if(S.fails===3&&!told){told=true;try{showAlert('Auto sync cannot reach Google Sheets. Your changes are safe and it keeps retrying.',true);}catch(e){}}
+  }
+  running=false;
+  try{kourAutoSyncBusy=false;}catch(e){}
+ }
+
+ function tick(){
+  if(document.hidden||!url()||!loggedIn())return;
+  render();
+  if(Date.now()-S.lastRun>=LIGHT_MS)run('timer');
+ }
+ function start(){
+  stop();
+  if(!url())return;
+  tickT=setInterval(tick,TICK_MS);
+  schedule(1500,'start');
+ }
+ function stop(){
+  clearInterval(tickT);tickT=null;clearTimeout(soonT);soonT=null;clearInterval(idleT);idleT=null;
+ }
+
+ /* replace the old 3-minute timer with this scheduler (old listeners call these names) */
+ window.runKourAutoSync=function(){return run('legacy');};
+ window.startKourAutoSync=start;
+ window.stopKourAutoSync=stop;
+ window.updateSyncBadge=function(c){ if(c===false&&S.state!=='fail'&&S.state!=='partial')S.state='fail'; else if(c===true&&S.state==='idle'){S.state='ok';S.last=S.last||new Date();} render(); };
+
+ /* manual "Sync All" and pull-to-refresh also update the status */
+ const origAll=window.syncAllKourData;
+ if(typeof origAll==='function'){
+  window.syncAllKourData=async function(silent){
+   if(running){return false;}
+   running=true;const prev=S.state;setState('syncing');
+   let r=false;
+   try{r=await origAll.apply(this,arguments);}finally{running=false;}
+   S.lastRun=Date.now();S.lastFull=Date.now();
+   if(r){S.last=new Date();S.fails=0;S.failed=[];S.ok=S.total=5;S.nextAt=0;setState('ok');}
+   else{S.state=prev==='syncing'?'partial':prev;S.failed=['orders'];S.ok=0;S.total=5;setState('partial');schedule(20000,'retry');}
+   return r;
+  };
+ }
+
+ /* watch our own writes to Google Sheets so we never pull over an unsent change */
+ const WRITE=/(^|_)(ADD|UPDATE|UPSERT|DELETE|SAVE|CREATE|EDIT|REMOVE|IMPORT|APPEND)(_|$)/i, SKIP=/PRESENCE|AUTH|ADMIN|USER_|LOGIN|LOGOUT|PING/i;
+ const origFetch=window.fetch;
+ if(typeof origFetch==='function'&&!window.__kourWriteWatch){
+  window.__kourWriteWatch=true;
+  window.fetch=function(input,init){
+   let isWrite=false;
+   try{
+    const u=typeof input==='string'?input:(input&&input.url)||'';
+    const base=url().trim().replace(/\/+$/,'').split('?')[0];
+    if(base&&u.indexOf(base)===0&&String(init&&init.method||'GET').toUpperCase()==='POST'){
+     const b=init&&typeof init.body==='string'?init.body.slice(0,300):'';
+     const m=b.match(/"action"\s*:\s*"([^"]+)"/);
+     isWrite=!!(m&&WRITE.test(m[1])&&!SKIP.test(m[1]));
+    }
+   }catch(e){}
+   if(!isWrite)return origFetch.apply(this,arguments);
+   S.pending++;
+   const done=()=>{S.pending=Math.max(0,S.pending-1);S.lastWrite=Date.now();schedule(SOON_MS,'after-save');};
+   let p;try{p=origFetch.apply(this,arguments);}catch(e){done();throw e;}
+   return p.then(r=>{done();return r;},e=>{done();throw e;});
+  };
+ }
+
+ /* resume quickly when the user comes back, regains focus or network */
+ const resume=why=>{ if(Date.now()-S.lastRun>RESUME_MS)schedule(800,why); else render(); };
+ document.addEventListener('visibilitychange',()=>{ if(!document.hidden)resume('visible'); });
+ addEventListener('focus',()=>resume('focus'));
+ addEventListener('online',()=>{S.nextAt=0;render();schedule(1000,'online');});
+ addEventListener('offline',render);
+ /* when the user opens another section, refresh that section's data if it is stale */
+ if(typeof window.switchTab==='function'){
+  const origTab=window.switchTab;
+  window.switchTab=function(){const r=origTab.apply(this,arguments);if(Date.now()-S.lastRun>20000)schedule(600,'tab');return r;};
+ }
+ window.__kourSync={state:S,run,render,start,stop};
+ setTimeout(render,500);setInterval(render,30000);
+ if(url()&&loggedIn())start();
+})();
+</script>
 
 </body>
 </html>
