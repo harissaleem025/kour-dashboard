@@ -332,6 +332,7 @@ body:not(.kour-authenticated) #kour-sidebar,body:not(.kour-authenticated) #kour-
               <div class="kour-hero-actions">
                 <button onclick="openModal()" class="kour-primary-btn"><i class="fa-solid fa-plus"></i> Create New Order</button>
                 <button onclick="switchTab('orders')" class="kour-secondary-btn"><i class="fa-solid fa-arrow-right"></i> Open Production</button>
+                <button onclick="printDashboardSummary()" class="kour-secondary-btn"><i class="fa-solid fa-print"></i> Print Summary</button>
               </div>
             </div>
             <div class="kour-hero-art">
@@ -365,13 +366,13 @@ body:not(.kour-authenticated) #kour-sidebar,body:not(.kour-authenticated) #kour-
           </div>
 
           <div class="kour-card p-5">
-            <div class="kour-card-head"><div><div class="kour-section-title">Size breakdown chart</div><div class="kour-card-sub">Cutting quantities by size, including custom sizes from Google Sheets</div></div><span class="kour-live">Live</span></div>
+            <div class="kour-card-head"><div><div class="kour-section-title">Size breakdown chart</div><div class="kour-card-sub">Cutting quantities by size, including custom sizes from Google Sheets</div></div><div class="flex items-center gap-3"><button onclick="printDashboardSizeChart()" class="kour-link-btn"><i class="fa-solid fa-print"></i> Print</button><span class="kour-live">Live</span></div></div>
             <div style="height:280px;position:relative"><canvas id="dashboard-size-breakdown-chart" aria-label="Cutting quantity by size chart"></canvas></div>
             <div id="dashboard-size-breakdown-empty" class="text-center text-xs text-slate-400 py-3 hidden">No size quantities available yet.</div>
           </div>
 
           <div class="kour-bottom-grid">
-            <div class="kour-card kour-orders-panel"><div class="kour-card-head"><div><div class="kour-section-title">Order board</div><div class="kour-card-sub">Your latest production orders</div></div><button onclick="switchTab('orders')" class="kour-link-btn">View orders <i class="fa-solid fa-arrow-right"></i></button></div><div id="dash-orders-list"><div class="kour-empty">No orders yet.</div></div></div>
+            <div class="kour-card kour-orders-panel"><div class="kour-card-head"><div><div class="kour-section-title">Order board</div><div class="kour-card-sub">Your latest production orders</div></div><div class="flex items-center gap-3"><button onclick="printDashboardOrders()" class="kour-link-btn"><i class="fa-solid fa-print"></i> Print</button><button onclick="switchTab('orders')" class="kour-link-btn">View orders <i class="fa-solid fa-arrow-right"></i></button></div></div><div id="dash-orders-list"><div class="kour-empty">No orders yet.</div></div></div>
             <div class="kour-card kour-activity-panel"><div class="kour-card-head"><div><div class="kour-section-title">Activity</div><div class="kour-card-sub">Latest workspace records</div></div><div class="kour-activity-mark"><i class="fa-solid fa-bolt"></i></div></div><div id="dash-activity" class="kour-activity-list"></div></div>
           </div>
         </section>
@@ -508,6 +509,7 @@ body:not(.kour-authenticated) #kour-sidebar,body:not(.kour-authenticated) #kour-
               <div class="flex flex-col xl:flex-row xl:items-end xl:justify-between gap-3">
                 <div><div class="text-base font-black text-slate-900">Current Fabric Stock</div><div class="text-[11px] text-slate-500">Search by roll, SRQ, challan, buyer, order, fabric, color, warehouse or location.</div></div>
                 <div class="flex gap-2">
+                  <button type="button" id="fabric-print-btn" onclick="printFabricStock()" class="bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-black px-3 py-2 rounded-lg" title="Print current fabric stock (uses the active filters)"><i class="fa-solid fa-print mr-1"></i> Print</button>
                   <button type="button" id="fabric-view-table-btn" onclick="setFabricView('table')" class="bg-red-800 text-white text-[10px] font-black px-3 py-2 rounded-lg"><i class="fa-solid fa-table-list mr-1"></i> Table</button>
                   <button type="button" id="fabric-view-card-btn" onclick="setFabricView('cards')" class="bg-slate-100 text-slate-700 text-[10px] font-black px-3 py-2 rounded-lg border"><i class="fa-solid fa-layer-group mr-1"></i> Cards</button>
                 </div>
@@ -11496,6 +11498,96 @@ document.addEventListener('keydown',e=>{if(!loggedIn())return;const mod=e.ctrlKe
 })();
 </script>
 <!-- ===== END KOUR POPUP FIX ===== -->
+
+<script id="kour-print-extras">
+/* KOUR print extras: Current Fabric Stock + Dashboard printing (iframe based, works on mobile/PWA without pop-ups) */
+(function(){
+ var esc=function(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
+ var num=function(v,d){return Number(v||0).toLocaleString(undefined,{maximumFractionDigits:d==null?3:d});};
+ var val=function(id){var e=document.getElementById(id);return e?String(e.value||'').trim():'';};
+ var txt=function(id){var e=document.getElementById(id);return e?String(e.textContent||'').trim():'0';};
+ var warn=function(m){if(typeof showAlert==='function')showAlert(m,true);else alert(m);};
+ var CSS='@page{size:A4 {{ORI}};margin:10mm}*{box-sizing:border-box}html,body{height:auto!important}body{font-family:Arial,sans-serif;color:#111;font-size:10px;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
+ +'.head{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #4b1725;padding-bottom:8px}.brand{font-size:11px;font-weight:900;letter-spacing:3px;color:#4b1725}.head h1{margin:3px 0 0;font-size:20px}.muted{color:#666;font-size:9px}'
+ +'.filters{border:1px solid #ddd;background:#faf7f3;padding:6px 8px;margin:8px 0;font-size:9px}.summary{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0 10px}.box{border:1px solid #bbb;padding:7px}.label{font-size:8px;color:#666;text-transform:uppercase;font-weight:700}.value{font-size:15px;font-weight:800;margin-top:3px}'
+ +'h2{font-size:12px;margin:14px 0 6px;text-transform:uppercase;letter-spacing:.5px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px 5px;vertical-align:top}th{background:#eee;text-align:left;font-size:8px;text-transform:uppercase}td.n,th.n{text-align:right;white-space:nowrap}td.c,th.c{text-align:center}tr{break-inside:avoid;page-break-inside:avoid}thead{display:table-header-group}tfoot{display:table-row-group}tfoot td{font-weight:800;background:#f3eee9}'
+ +'.sub{font-size:8px;color:#666}.flow{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.bar{height:7px;background:#eee;margin-top:5px}.bar span{display:block;height:100%;background:#4b1725}.chart{text-align:center;border:1px solid #ddd;padding:8px}.chart img{max-width:100%;height:auto}.foot{margin-top:22px;display:flex;justify-content:space-between;font-size:9px}';
+ function header(title,subtitle){return '<div class="head"><div><div class="brand">KOUR</div><h1>'+esc(title)+'</h1>'+(subtitle?'<div class="muted">'+esc(subtitle)+'</div>':'')+'</div><div class="muted" style="text-align:right">Printed: '+esc(new Date().toLocaleString())+'</div></div>';}
+ function sign(){return '<div class="foot"><span>Prepared By: ____________________</span><span>Checked By: ____________________</span><span>Signature: ____________________</span></div>';}
+ window.kourPrintHTML=function(title,body,orientation){
+  var f=document.createElement('iframe');f.setAttribute('aria-hidden','true');f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.appendChild(f);
+  var d=f.contentWindow.document;d.open();
+  d.write('<!doctype html><html><head><meta charset="utf-8"><title>'+esc(title)+'</title><style>'+CSS.replace('{{ORI}}',orientation==='portrait'?'portrait':'landscape')+'</style></head><body>'+body+'</body></html>');d.close();
+  var done=false,clean=function(){if(done)return;done=true;setTimeout(function(){try{f.remove();}catch(e){}},500);};
+  var go=function(){try{f.contentWindow.focus();f.contentWindow.print();}catch(e){warn('Could not open the print dialog: '+(e&&e.message||e));}
+   f.contentWindow.addEventListener('afterprint',clean);setTimeout(clean,60000);};
+  /* wait for images (e.g. chart snapshot) before printing */
+  var imgs=[].slice.call(d.images||[]),left=imgs.filter(function(i){return !i.complete;}).length;
+  if(!left)setTimeout(go,150);else imgs.forEach(function(i){if(!i.complete){var h=function(){if(--left<=0)setTimeout(go,100);};i.onload=h;i.onerror=h;}});
+ };
+
+ /* ---------- Current Fabric Stock ---------- */
+ window.printFabricStock=function(){
+  var list=(typeof getFilteredFabricInventory==='function')?getFilteredFabricInventory():[];
+  if(!list.length){warn('No fabric stock records to print. Check your filters.');return;}
+  var rec=0,used=0,bal=0,rolls=0;
+  var rows=list.map(function(x,i){
+   var r=Number(x.receivedWeight||0),u=Number(x.cuttingUsed||0),b=Math.max(0,r-u),unit=x.unit||'KG';
+   rec+=r;used+=u;bal+=b;rolls+=Number(x.rollCount||0);
+   var loc=[x.warehouse,x.zone,x.rackNo,x.shelfNo,x.binPosition].filter(Boolean).join(' / ')||'—';
+   return '<tr><td class="c">'+(i+1)+'</td><td><b>'+esc(x.srqNo||'—')+'</b><div class="sub">'+esc(x.challanNo||'')+'</div><div class="sub">'+esc(x.date||'')+'</div></td>'
+    +'<td class="c">'+esc(x.rollCount||0)+'</td><td><b>'+esc(x.fabricType||'—')+'</b><div class="sub">'+esc(x.fabricQuality||'')+'</div></td>'
+    +'<td>'+esc(x.color||'—')+'<div class="sub">'+esc(x.colorCode||'')+'</div></td><td class="c">'+(x.gsm?esc(num(x.gsm)):'—')+'</td>'
+    +'<td>'+esc(x.orderNo||'—')+'<div class="sub">'+esc(x.supplier||'')+'</div></td>'
+    +'<td class="n">'+num(r)+' '+esc(unit)+'</td><td class="n">'+num(u)+' '+esc(unit)+'</td><td class="n"><b>'+num(b)+' '+esc(unit)+'</b></td>'
+    +'<td>'+esc(loc)+'</td><td>'+esc(x.status||'Available')+'</td></tr>';
+  }).join('');
+  var fl=[['Search',val('fabric-search')],['Status',val('fabric-filter-status')],['Fabric type',val('fabric-filter-type')],['Color',val('fabric-filter-color')],['GSM',val('fabric-filter-gsm')]].filter(function(a){return a[1];}).map(function(a){return a[0]+': <b>'+esc(a[1])+'</b>';});
+  var body=header('Current Fabric Stock','Fabric Inventory — stock register')
+   +'<div class="filters"><b>Filters:</b> '+(fl.length?fl.join(' &nbsp;|&nbsp; '):'None (all records)')+'</div>'
+   +'<div class="summary"><div class="box"><div class="label">Rolls</div><div class="value">'+num(rolls)+'</div></div><div class="box"><div class="label">Received</div><div class="value">'+num(rec)+'</div></div><div class="box"><div class="label">Cutting Used</div><div class="value">'+num(used)+'</div></div><div class="box"><div class="label">Balance Fabric</div><div class="value">'+num(bal)+'</div></div></div>'
+   +'<table><thead><tr><th class="c">#</th><th>SRQ / Challan / Date</th><th class="c">Rolls</th><th>Fabric</th><th>Color</th><th class="c">GSM</th><th>Order / Supplier</th><th class="n">Received</th><th class="n">Cutting Used</th><th class="n">Balance</th><th>Storage</th><th>Status</th></tr></thead><tbody>'+rows+'</tbody>'
+   +'<tfoot><tr><td colspan="2">Total ('+list.length+' records)</td><td class="c">'+num(rolls)+'</td><td colspan="4"></td><td class="n">'+num(rec)+'</td><td class="n">'+num(used)+'</td><td class="n">'+num(bal)+'</td><td colspan="2"></td></tr></tfoot></table>'+sign();
+  kourPrintHTML('KOUR Current Fabric Stock',body,'landscape');
+ };
+
+ /* ---------- Dashboard ---------- */
+ function stageSum(o,k){try{return typeof calcSum==='function'?Number(calcSum(o&&o.stages&&o.stages[k]))||0:0;}catch(e){return 0;}}
+ function ordersTable(){
+  var list=(typeof orders!=='undefined'&&orders)?orders:[];
+  if(!list.length)return '<div class="muted" style="padding:10px;border:1px solid #ddd">No orders yet.</div>';
+  var t={c:0,o:0,j:0,r:0};
+  var rows=list.map(function(o,i){var c=stageSum(o,'Cutting'),of=stageSum(o,'Offline'),j=stageSum(o,'Rejacet'),r=stageSum(o,'Req');t.c+=c;t.o+=of;t.j+=j;t.r+=r;
+   return '<tr><td class="c">'+(i+1)+'</td><td><b>'+esc(o.orderNo||'—')+'</b><div class="sub">'+esc(o.poNo||'')+'</div></td><td>'+esc(o.buyer||'—')+'</td><td>'+esc(o.item||'—')+'</td><td>'+esc(o.status||'')+'</td><td class="n">'+num(c,0)+'</td><td class="n">'+num(of,0)+'</td><td class="n">'+num(j,0)+'</td><td class="n"><b>'+num(r,0)+'</b></td></tr>';}).join('');
+  return '<table><thead><tr><th class="c">#</th><th>Order / PO</th><th>Buyer</th><th>Item</th><th>Status</th><th class="n">Cutting</th><th class="n">Offline</th><th class="n">Rejacet</th><th class="n">REQ</th></tr></thead><tbody>'+rows+'</tbody><tfoot><tr><td colspan="5">Total ('+list.length+' orders)</td><td class="n">'+num(t.c,0)+'</td><td class="n">'+num(t.o,0)+'</td><td class="n">'+num(t.j,0)+'</td><td class="n">'+num(t.r,0)+'</td></tr></tfoot></table>';
+ }
+ function chartImg(){
+  try{var c=document.getElementById('dashboard-size-breakdown-chart');if(!c||!c.width||!c.height)return '';
+   var empty=document.getElementById('dashboard-size-breakdown-empty');if(empty&&!empty.classList.contains('hidden'))return '';
+   /* white background so the chart is readable on paper */
+   var t=document.createElement('canvas');t.width=c.width;t.height=c.height;var x=t.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,t.width,t.height);x.drawImage(c,0,0);
+   return '<div class="chart"><img alt="Cutting quantity by size" src="'+t.toDataURL('image/png')+'"></div>';}catch(e){return '';}
+ }
+ window.printDashboardOrders=function(){
+  kourPrintHTML('KOUR Order Board',header('Order Board','Production orders with stage totals')+'<h2>Orders</h2>'+ordersTable()+sign(),'landscape');
+ };
+ window.printDashboardSizeChart=function(){
+  var img=chartImg();if(!img){warn('No size quantities available to print yet.');return;}
+  kourPrintHTML('KOUR Size Breakdown',header('Size Breakdown','Cutting quantities by size')+'<h2>Size breakdown chart</h2>'+img+sign(),'portrait');
+ };
+ window.printDashboardSummary=function(){
+  var flow=[['Cutting','pipe-cut'],['Offline','pipe-off'],['Rejacet','pipe-rej'],['REQ','pipe-req']];
+  var vals=flow.map(function(f){return Number(txt(f[1]).replace(/,/g,''))||0;}),max=Math.max.apply(null,vals.concat([1]));
+  var body=header('Production Dashboard Summary','Snapshot of current production status')
+   +'<div class="summary" style="grid-template-columns:repeat(5,1fr)"><div class="box"><div class="label">Active Orders</div><div class="value">'+esc(txt('dash-orders'))+'</div></div><div class="box"><div class="label">Cutting</div><div class="value">'+esc(txt('dash-cutting'))+'</div></div><div class="box"><div class="label">Today Offline</div><div class="value">'+esc(txt('dash-offline'))+'</div></div><div class="box"><div class="label">Rejacet</div><div class="value">'+esc(txt('dash-reject'))+'</div></div><div class="box"><div class="label">REQ</div><div class="value">'+esc(txt('dash-req'))+'</div></div></div>'
+   +'<h2>Production flow</h2><div class="flow">'+flow.map(function(f,i){return '<div class="box"><div class="label">0'+(i+1)+' · '+f[0]+'</div><div class="value">'+num(vals[i],0)+'</div><div class="bar"><span style="width:'+Math.round(vals[i]/max*100)+'%"></span></div></div>';}).join('')+'</div>'
+   +(chartImg()?'<h2>Size breakdown</h2>'+chartImg():'')
+   +'<h2>Order board</h2>'+ordersTable()+sign();
+  kourPrintHTML('KOUR Dashboard Summary',body,'portrait');
+ };
+})();
+</script>
 
 </body>
 </html>
