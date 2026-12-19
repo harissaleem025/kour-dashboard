@@ -10884,5 +10884,72 @@ document.addEventListener('keydown',e=>{if(!loggedIn())return;const mod=e.ctrlKe
 #qa-l{max-height:44vh;overflow:auto;padding:0 16px}.qa-r{display:flex;gap:10px;align-items:center;border-top:1px solid #eef1f5;padding:8px 0}.qa-r label{flex:1;display:flex;gap:10px;align-items:center;min-width:0}.qa-r small{display:block;color:#667085}
 #qa footer{border-top:1px solid #e5e9f0}#qa-help table{width:100%;padding:8px 16px;display:table}#qa-help td{padding:6px 16px}kbd{border:1px solid #cbd5e1;border-bottom-width:3px;border-radius:6px;padding:2px 8px;font-weight:700}
 </style>
+<!-- ===== KOUR MOBILE FIX v1: black-dot toast, phone header, floating buttons, scrolling ===== -->
+<style id="kour-mobile-fix-css">
+/* 1. THE BLACK DOT: the empty toast was parked only 160% of its own (tiny) height below its spot,
+      so on phones it peeked out above the bottom bar. Now it is fully invisible until it has a message. */
+#k-toast{visibility:hidden;opacity:0;transform:translate(-50%,calc(100% + 160px))!important;transition:transform .55s var(--k-spring),opacity .3s,visibility 0s .55s}
+#k-toast.on{visibility:visible;opacity:1;transform:translate(-50%,0)!important;transition:transform .55s var(--k-spring),opacity .25s,visibility 0s}
+#k-toast:empty{display:none!important}
+
+/* 2. PHONE + TABLET LAYOUT */
+@media(max-width:1024px){
+ html{overflow-x:hidden;-webkit-overflow-scrolling:touch}
+ body{overflow-x:clip!important;width:100%;min-height:100dvh}
+
+ /* sidebar is replaced by the bottom bar: it can never leave a gap, shadow or touch area behind */
+ .kour-sidebar:not(.mobile-open){visibility:hidden!important;box-shadow:none!important;pointer-events:none!important}
+ .kour-main,body.kour-sidebar-collapsed .kour-main{margin-left:0!important;width:100%!important;padding-left:0!important;padding-right:0!important}
+ .kour-sidebar-toggle,.kour-sidebar-overlay,.kour-topbar button[onclick="toggleKourSidebar()"]{display:none!important}
+
+ /* header: row 1 = title + account tools, row 2 = action buttons. Nothing overlaps or gets clipped */
+ .kour-topbar:not(#_){height:auto!important;overflow:visible!important;position:sticky;top:0;z-index:70}
+ .kour-topbar:not(#_)>div{display:grid!important;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"t u" "a a";align-items:center;gap:8px;height:auto!important;padding:8px 12px 10px!important;max-width:100%!important}
+ .kour-topbar>div>div:nth-child(1){grid-area:t;min-width:0;gap:8px}
+ .kour-topbar>div>div:nth-child(1)>div{min-width:0}
+ .kour-topbar h1{font-size:14px!important;letter-spacing:.04em!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .kour-topbar>div>div:nth-child(1) i.fa-shirt{font-size:18px!important}
+ #kour-userzone{grid-area:u;position:relative;gap:6px;justify-self:end}
+ #kour-userzone .kt-sep{display:none}
+ #kour-tools{gap:6px}
+ #kour-tools>button{width:40px!important;height:40px!important}
+ #kour-user-chip{height:40px;padding:0 8px 0 4px}
+ #kour-usermenu{max-width:calc(100vw - 24px);right:0}
+ .kour-topbar>div>div:nth-child(2){grid-area:a;display:flex!important;flex-wrap:wrap;align-items:center;gap:8px!important;width:100%;margin:0!important;min-width:0}
+ .kour-topbar #sync-all-btn,.kour-topbar #sync-status-btn{height:40px!important;min-width:44px;padding:0 12px!important;justify-content:center}
+ .kour-topbar button[onclick="openModal()"]{height:40px!important;flex:1 1 120px;max-width:220px;margin-left:auto;justify-content:center;padding:0 14px!important}
+
+ /* mascot lives inline in the action row; its two mini buttons no longer float over neighbours */
+ #k-pal{display:flex!important;align-items:center;gap:6px;width:auto!important;height:40px!important;margin:0!important;flex:none}
+ #k-pal .k-b{width:40px!important;height:40px!important;flex:none}
+ #k-pal .k-mini{position:static!important;width:32px!important;height:32px!important;min-height:0!important;line-height:1;font-size:13px;opacity:.9;flex:none;border-radius:50%!important}
+ #k-pal .k-mini.t{order:2}#k-pal .k-mini.s{order:3}#k-pal .k-b{order:1}
+ #k-pal .k-say{left:0!important;right:auto!important;max-width:min(240px,calc(100vw - 32px));z-index:200}
+
+ /* floating buttons sit ABOVE the bottom bar, never on top of it or each other */
+ #qa-fab:not([hidden]){right:12px!important;bottom:calc(88px + env(safe-area-inset-bottom,0px))!important;width:48px;height:48px;padding:0!important;border-radius:50%!important;font-size:0!important;display:grid;place-items:center;z-index:80}
+ #qa-fab::before{content:"\26A1";font-size:21px;line-height:1}
+ #kx-fab{bottom:calc(146px + env(safe-area-inset-bottom,0px))!important;right:12px!important}
+ #k-walk{bottom:calc(80px + env(safe-area-inset-bottom,0px))!important}
+ .k-edge{display:none!important}
+
+ /* All-sections sheet: tiles stay visible even when the browser/OS has "reduce animations" on */
+ #k-more .tile{opacity:1!important;transform:none!important}
+ #k-more.on .tile{animation-fill-mode:backwards}
+ /* smooth, predictable scrolling */
+ .overflow-x-auto,.kour-table-wrap,.overflow-auto{-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scroll-snap-type:none!important;touch-action:pan-x pan-y}
+ .overflow-x-auto table,.kour-table-wrap table{max-width:none}
+ .kour-content{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))!important}
+ .kour-content img,.kour-content canvas{max-width:100%}
+ #k-more{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+ button,[role=button],.kour-nav-btn,select{min-height:36px}
+}
+@media(max-width:380px){
+ .kour-topbar h1{font-size:13px!important}
+ #kour-tools>button{width:36px!important}
+ #k-pal .k-mini{display:none!important}
+}
+</style>
+
 </body>
 </html>
