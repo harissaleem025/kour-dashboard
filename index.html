@@ -1208,7 +1208,7 @@ body:not(.kour-authenticated) #kour-sidebar,body:not(.kour-authenticated) #kour-
                         <button onclick="generateMonthlyReport()" class="bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold px-4 py-2 rounded-lg"><i class="fa-solid fa-rotate mr-1"></i> Generate</button>
                         <button onclick="exportNewMonthlyReportCSV()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2 rounded-lg"><i class="fa-solid fa-file-csv mr-1"></i> CSV</button>
                         <button onclick="exportNewMonthlyReportPDF()" class="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-4 py-2 rounded-lg"><i class="fa-solid fa-file-pdf mr-1"></i> PDF</button>
-                        <button onclick="window.print()" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2 rounded-lg"><i class="fa-solid fa-print mr-1"></i> Print</button>
+                        <button onclick="printMonthlyReport()" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2 rounded-lg"><i class="fa-solid fa-print mr-1"></i> Print</button>
                     </div>
                 </div>
 
@@ -10252,7 +10252,7 @@ input[type=date]::-webkit-calendar-picker-indicator{opacity:0;position:absolute;
    clean();
    var c=[].filter.call(document.querySelectorAll('.print-area'),function(e){return e.getClientRects().length>0;});
    if(!c.length)return;
-   var t=c[0];t.classList.add('kour-print-target');
+   var t=(window.__kourPrintTargetId&&document.getElementById(window.__kourPrintTargetId))||c[0];t.classList.add('kour-print-target');
    for(var n=t.parentElement;n&&n!==document.body&&n!==document.documentElement;n=n.parentElement)n.classList.add('kour-print-chain');
    document.body.classList.add('kour-print-on');
   }catch(e){console.warn('KOUR print prep failed',e);}
@@ -11499,6 +11499,17 @@ document.addEventListener('keydown',e=>{if(!loggedIn())return;const mod=e.ctrlKe
 </script>
 <!-- ===== END KOUR POPUP FIX ===== -->
 
+<style id="kour-print-isolate">
+@media print{
+ html,body{height:auto!important;overflow:visible!important}
+ body.kour-print-on *{visibility:visible}
+ body.kour-print-on>*:not(.kour-print-chain){display:none!important}
+ body.kour-print-on .kour-print-chain>*:not(.kour-print-chain):not(.kour-print-target){display:none!important}
+ body.kour-print-on .kour-print-chain{display:block!important;position:static!important;inset:auto!important;width:auto!important;max-width:none!important;height:auto!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important;overflow:visible!important;transform:none!important;background:#fff!important}
+ body.kour-print-on .kour-print-target{position:static!important;left:auto!important;top:auto!important;width:100%!important;max-width:none!important;margin:0!important;border:0!important;box-shadow:none!important;border-radius:0!important}
+ body.kour-print-on .print-area:not(.kour-print-target){display:none!important}
+}
+</style>
 <script id="kour-print-extras">
 /* KOUR print extras: Current Fabric Stock + Dashboard printing (iframe based, works on mobile/PWA without pop-ups) */
 (function(){
@@ -11514,7 +11525,7 @@ document.addEventListener('keydown',e=>{if(!loggedIn())return;const mod=e.ctrlKe
  +'.sub{font-size:8px;color:#666}.flow{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.bar{height:7px;background:#eee;margin-top:5px}.bar span{display:block;height:100%;background:#4b1725}.chart{text-align:center;border:1px solid #ddd;padding:8px}.chart img{max-width:100%;height:auto}.foot{margin-top:22px;display:flex;justify-content:space-between;font-size:9px}';
  function header(title,subtitle){return '<div class="head"><div><div class="brand">KOUR</div><h1>'+esc(title)+'</h1>'+(subtitle?'<div class="muted">'+esc(subtitle)+'</div>':'')+'</div><div class="muted" style="text-align:right">Printed: '+esc(new Date().toLocaleString())+'</div></div>';}
  function sign(){return '<div class="foot"><span>Prepared By: ____________________</span><span>Checked By: ____________________</span><span>Signature: ____________________</span></div>';}
- window.kourPrintHTML=function(title,body,orientation){
+ function run(title,body,orientation){
   var f=document.createElement('iframe');f.setAttribute('aria-hidden','true');f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
   document.body.appendChild(f);
   var d=f.contentWindow.document;d.open();
@@ -11522,9 +11533,37 @@ document.addEventListener('keydown',e=>{if(!loggedIn())return;const mod=e.ctrlKe
   var done=false,clean=function(){if(done)return;done=true;setTimeout(function(){try{f.remove();}catch(e){}},500);};
   var go=function(){try{f.contentWindow.focus();f.contentWindow.print();}catch(e){warn('Could not open the print dialog: '+(e&&e.message||e));}
    f.contentWindow.addEventListener('afterprint',clean);setTimeout(clean,60000);};
-  /* wait for images (e.g. chart snapshot) before printing */
   var imgs=[].slice.call(d.images||[]),left=imgs.filter(function(i){return !i.complete;}).length;
   if(!left)setTimeout(go,150);else imgs.forEach(function(i){if(!i.complete){var h=function(){if(--left<=0)setTimeout(go,100);};i.onload=h;i.onerror=h;}});
+ }
+ /* Asks Portrait / Landscape first (Chrome hides its own Layout option when a page sets the paper orientation) */
+ window.kourAskLayout=function(title,orientation,cb){
+  var old=document.getElementById('kour-print-layout');if(old)old.remove();
+  var def=orientation==='portrait'?'portrait':'landscape';
+  var o=document.createElement('div');o.id='kour-print-layout';
+  o.style.cssText='position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.7);display:flex;align-items:center;justify-content:center;padding:16px;font-family:Manrope,Arial,sans-serif';
+  var btn=function(k,label,w,h){var on=k===def;return '<button type="button" data-o="'+k+'" style="flex:1;border:2px solid '+(on?'#8b2f45':'#e2e8f0')+';background:'+(on?'#fdf2f4':'#fff')+';border-radius:14px;padding:14px 8px;cursor:pointer;font-weight:800;font-size:13px;color:#0f172a"><div style="width:'+w+'px;height:'+h+'px;border:2px solid #4b1725;border-radius:3px;margin:0 auto 8px;background:#fff"></div>'+label+'</button>';};
+  o.innerHTML='<div style="background:#fff;border-radius:20px;max-width:340px;width:100%;padding:20px;box-shadow:0 25px 60px #0008"><div style="font-weight:900;font-size:16px;color:#0f172a">Print layout</div><div style="font-size:11px;color:#64748b;margin:4px 0 14px">Choose the paper orientation for '+esc(title.replace(/^KOUR\s*/,''))+'.</div><div style="display:flex;gap:10px">'+btn('portrait','Portrait',26,36)+btn('landscape','Landscape',36,26)+'</div><button type="button" data-o="cancel" style="width:100%;margin-top:12px;padding:10px;border:0;border-radius:12px;background:#f1f5f9;font-weight:800;font-size:12px;color:#475569;cursor:pointer">Cancel</button></div>';
+  o.addEventListener('click',function(e){
+   var b=e.target.closest('[data-o]');
+   if(b){var k=b.getAttribute('data-o');o.remove();if(k!=='cancel')cb(k);}
+   else if(e.target===o)o.remove();
+  });
+  document.body.appendChild(o);
+ };
+
+ window.kourPrintHTML=function(title,body,orientation){window.kourAskLayout(title,orientation,function(k){run(title,body,k);});};
+
+ /* ---------- Monthly Production Report: print ONLY that report ---------- */
+ window.printMonthlyReport=function(){
+  if(typeof generateMonthlyReport==='function'){try{generateMonthlyReport();}catch(e){}}
+  window.kourAskLayout('KOUR Monthly Production Report','landscape',function(k){
+   var st=document.createElement('style');st.id='kour-monthly-page';st.textContent='@media print{@page{size:A4 '+k+';margin:10mm}}';document.head.appendChild(st);
+   window.__kourPrintTargetId='new-monthly-report-print-area';
+   var end=function(){window.__kourPrintTargetId=null;var s=document.getElementById('kour-monthly-page');if(s)s.remove();window.removeEventListener('afterprint',end);};
+   window.addEventListener('afterprint',end);
+   setTimeout(function(){try{window.print();}catch(e){end();warn('Could not open the print dialog.');}},120);
+  });
  };
 
  /* ---------- Current Fabric Stock ---------- */
