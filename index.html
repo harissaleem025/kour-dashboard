@@ -3555,6 +3555,9 @@ function testFabricInventory() {
             document.querySelectorAll('[data-spec-size-col]').forEach(el=>{el.style.display=visibleSpecSizes.has(el.dataset.specSizeCol)?'':'none';});
             const box=document.getElementById('spec-size-visibility-controls'); if(box) box.querySelectorAll('input[type=checkbox]').forEach(cb=>{cb.checked=visibleSpecSizes.has(cb.value);});
         }
+        // Squashed key: letters+digits only, so "4XL", "4 XL" and "4-xl" are recognised as the SAME size everywhere
+        function sizeSquash(label) { return String(label || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ''); }
+        function isBaseSizeLabel(label) { const k=sizeSquash(label); return SIZES.some(b=>sizeSquash(b)===k); }
         function sizeKey(label) { return String(label || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''); }
         function orderSizeLabels() {
             const all=[...SIZES,...currentOrderCustomSizes];
@@ -3576,7 +3579,25 @@ function testFabricInventory() {
             const box=document.getElementById('order-size-visibility-controls');
             if(!box)return;
             const all=[...SIZES,...currentOrderCustomSizes];
-            box.innerHTML=all.map(sz=>`<label class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700"><input type="checkbox" value="${escapeHtml(sz)}" ${currentOrderVisibleSizes.some(v=>sizeKey(v)===sizeKey(sz))?'checked':''} onchange="setOrderSizeVisible(this.value,this.checked)" class="accent-amber-700"> ${escapeHtml(sz)}</label>`).join('');
+            box.innerHTML=all.map(sz=>{
+                const custom=!isBaseSizeLabel(sz);
+                const checked=currentOrderVisibleSizes.some(v=>sizeKey(v)===sizeKey(sz))?'checked':'';
+                const label=`<label class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700"><input type="checkbox" value="${escapeHtml(sz)}" ${checked} onchange="setOrderSizeVisible(this.value,this.checked)" class="accent-amber-700"> ${escapeHtml(sz)}</label>`;
+                if(!custom)return label;
+                return `<span class="inline-flex items-center gap-1">${label}<button type="button" data-size="${escapeHtml(sz)}" onclick="removeOrderCustomSize(this.dataset.size)" title="Delete custom size ${escapeHtml(sz)}" aria-label="Delete custom size ${escapeHtml(sz)}" style="width:34px;height:34px;min-height:0;flex:none" class="rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-black hover:bg-red-100">&#10005;</button></span>`;
+            }).join('');
+        }
+        function removeOrderCustomSize(label) {
+            const k=sizeSquash(label);
+            if(!currentOrderCustomSizes.some(x=>sizeSquash(x)===k))return;
+            const data=collectCurrentStageValues();           // keep everything typed so far
+            let pcs=0; STAGES.forEach(stg=>{pcs+=Number(sizeValueFor(data[stg]||{},label))||0;});
+            if(!confirm('Delete custom size "'+label+'"'+(pcs?' and the '+pcs+' pcs entered for it':'')+'?\n\nIt is removed from this order when you press Save.'))return;
+            currentOrderCustomSizes=currentOrderCustomSizes.filter(x=>sizeSquash(x)!==k);
+            currentOrderVisibleSizes=currentOrderVisibleSizes.filter(x=>sizeSquash(x)!==k);
+            STAGES.forEach(stg=>{const o=currentOrderStageCache[stg]||{};Object.keys(o).forEach(key=>{if(sizeSquash(key)===k)delete o[key];});});
+            renderOrderSizeVisibilityControls();
+            buildModalStagesRows();
         }
         function collectCurrentStageValues() {
             const data={}; STAGES.forEach(stg=>{data[stg]={...(currentOrderStageCache[stg]||{})};document.querySelectorAll('.stage-input[data-stage="'+stg+'"]').forEach(el=>data[stg][el.dataset.size]=Number(el.value)||0);}); currentOrderStageCache=data; return data;
@@ -3628,7 +3649,8 @@ function testFabricInventory() {
         function addOrderCustomSize() {
             const input=document.getElementById('order-custom-size-input'), label=(input?.value||'').trim();
             if(!label){alert('Enter a custom size name first.');return;}
-            if(orderSizeLabels().some(x=>sizeKey(x)===sizeKey(label))){alert('This size already exists.');return;}
+            if(!sizeSquash(label)){alert('Size name must contain letters or numbers.');return;}
+            if([...SIZES,...currentOrderCustomSizes].some(x=>sizeSquash(x)===sizeSquash(label))){alert('This size already exists (it may be hidden: tick it in the size list).');return;}
             const data={}; STAGES.forEach(stg=>{data[stg]={}; document.querySelectorAll('.stage-input[data-stage="'+stg+'"]').forEach(el=>data[stg][el.dataset.size]=Number(el.value)||0);});
             currentOrderCustomSizes.push(label); currentOrderVisibleSizes.push(label); if(input)input.value=''; renderOrderSizeVisibilityControls(); buildModalStagesRows(data);
         }
@@ -7036,6 +7058,7 @@ function testFabricInventory() {
                     const input = Array.from(document.querySelectorAll('.stage-input')).find(el=>el.dataset.stage===stg && sizeKey(el.dataset.size)===sizeKey(sz));
                     stages[stg][sz] = parseInt(input ? input.value : 0) || 0;
                 });
+                Object.keys(stages[stg]).forEach(k=>{ if(!isBaseSizeLabel(k) && !currentOrderCustomSizes.some(c=>sizeSquash(c)===sizeSquash(k))) delete stages[stg][k]; });
             });
 
             const orderSheetRatio = readOrderSheetSizeRatioFromForm();
@@ -7315,7 +7338,7 @@ function testFabricInventory() {
                     const row=rawData[i] || [], orderNo=String(row[0]||'').trim();
                     if(!orderNo || /^(order no\.?|po no)$/i.test(orderNo)) continue;
                     const stableId = `ord_${orderNo.replace(/[^a-zA-Z0-9_-]/g,'_')}`;
-                    if(!grouped[orderNo]) grouped[orderNo]={id:stableId,orderNo:orderNo,poNo:String(row[1]||''),date:toISODate(row[2]),deliveryDate:toISODate(row[3]),buyer:String(row[4]||''),customerId:(()=>{try{return JSON.parse(row[21]||'{}').customerId||''}catch(e){return ''}})(),item:String(row[5]||''),colour:String(row[6]||''),line:String(row[16]||''),status:String(row[17]||'In Production'),specLink:String(row[18]||''),alterations:String(row[19]||''),imageDataList:(()=>{try{const x=JSON.parse(row[20]||'[]');return Array.isArray(x)?x:[]}catch(e){return[]}})(),imageData:(()=>{try{const x=JSON.parse(row[20]||'[]');return x.length&&x[0]?.url?String(x[0].url):''}catch(e){return''}})(),patternNumber:(()=>{try{return JSON.parse(row[21]||'{}').patternNumber||''}catch(e){return''}})(),expectedQty:(()=>{try{return Number(JSON.parse(row[21]||'{}').expectedQty)||0}catch(e){return 0}})(),orderSizeRatio:(()=>{try{return JSON.parse(row[21]||'{}').orderSizeRatio||{}}catch(e){return {}}})(),expectedDate:(()=>{try{return JSON.parse(row[21]||'{}').expectedDate||''}catch(e){return''}})(),approxGross:(()=>{try{return JSON.parse(row[21]||'{}').approxGross||''}catch(e){return''}})(),fabricMain:(()=>{try{return JSON.parse(row[21]||'{}').fabricMain||{}}catch(e){return {}}})(),fabricInner:(()=>{try{return JSON.parse(row[21]||'{}').fabricInner||{}}catch(e){return {}}})(),orderComments:(()=>{try{return JSON.parse(row[21]||'{}').orderComments||''}catch(e){return''}})(),customSizes:(()=>{try{const meta=JSON.parse(row[21]||'{}');return Array.isArray(meta.customSizes)?meta.customSizes:[]}catch(e){return[]}})(),selectedSizes:(()=>{try{const meta=JSON.parse(row[21]||'{}');return Array.isArray(meta.selectedSizes)?meta.selectedSizes:null}catch(e){return null}})(),_savedStages:(()=>{try{const meta=JSON.parse(row[21]||'{}');return meta.stages||meta.sizeBreakdown||{}}catch(e){return{}}})(),sizeBreakdown:(()=>{try{return JSON.parse(row[21]||'{}').sizeBreakdown||{}}catch(e){return{}}})(),stages:{}};
+                    if(!grouped[orderNo]) grouped[orderNo]={id:stableId,orderNo:orderNo,poNo:String(row[1]||''),date:toISODate(row[2]),deliveryDate:toISODate(row[3]),buyer:String(row[4]||''),customerId:(()=>{try{return JSON.parse(row[21]||'{}').customerId||''}catch(e){return ''}})(),item:String(row[5]||''),colour:String(row[6]||''),line:String(row[16]||''),status:String(row[17]||'In Production'),specLink:String(row[18]||''),alterations:String(row[19]||''),imageDataList:(()=>{try{const x=JSON.parse(row[20]||'[]');return Array.isArray(x)?x:[]}catch(e){return[]}})(),imageData:(()=>{try{const x=JSON.parse(row[20]||'[]');return x.length&&x[0]?.url?String(x[0].url):''}catch(e){return''}})(),patternNumber:(()=>{try{return JSON.parse(row[21]||'{}').patternNumber||''}catch(e){return''}})(),expectedQty:(()=>{try{return Number(JSON.parse(row[21]||'{}').expectedQty)||0}catch(e){return 0}})(),orderSizeRatio:(()=>{try{return JSON.parse(row[21]||'{}').orderSizeRatio||{}}catch(e){return {}}})(),expectedDate:(()=>{try{return JSON.parse(row[21]||'{}').expectedDate||''}catch(e){return''}})(),approxGross:(()=>{try{return JSON.parse(row[21]||'{}').approxGross||''}catch(e){return''}})(),fabricMain:(()=>{try{return JSON.parse(row[21]||'{}').fabricMain||{}}catch(e){return {}}})(),fabricInner:(()=>{try{return JSON.parse(row[21]||'{}').fabricInner||{}}catch(e){return {}}})(),orderComments:(()=>{try{return JSON.parse(row[21]||'{}').orderComments||''}catch(e){return''}})(),customSizes:(()=>{try{const meta=JSON.parse(row[21]||'{}');return Array.isArray(meta.customSizes)?meta.customSizes:[]}catch(e){return[]}})(),selectedSizes:(()=>{try{const meta=JSON.parse(row[21]||'{}');return Array.isArray(meta.selectedSizes)?meta.selectedSizes:null}catch(e){return null}})(),_hasCustomMeta:(()=>{try{return Array.isArray(JSON.parse(row[21]||'{}').customSizes)}catch(e){return false}})(),_savedStages:(()=>{try{const meta=JSON.parse(row[21]||'{}');return meta.stages||meta.sizeBreakdown||{}}catch(e){return{}}})(),sizeBreakdown:(()=>{try{return JSON.parse(row[21]||'{}').sizeBreakdown||{}}catch(e){return{}}})(),stages:{}};
                     const stage=String(row[7]||'').trim();
                     if(stage) {
                         const baseFromSheet = {xs:Number(row[8])||0,s:Number(row[9])||0,m:Number(row[10])||0,l:Number(row[11])||0,xl:Number(row[12])||0,"2xl":Number(row[13])||0,"3xl":Number(row[14])||0};
@@ -7323,23 +7346,37 @@ function testFabricInventory() {
                         const mergedStage = Object.assign({}, baseFromSheet, savedStage);
                         // Read dedicated custom-size columns by their header, not by a
                         // presumed position. These sheet cells are authoritative when present.
+                        const seenCust={};
                         firstRow.forEach((header,colIndex)=>{
                             const match=String(header||'').match(/^custom size:\s*(.+)$/i);
                             if(!match || colIndex>=row.length) return;
                             const label=String(match[1]||'').trim();
                             if(!label) return;
-                            if(!grouped[orderNo].customSizes.some(sz=>sizeKey(sz)===sizeKey(label))) grouped[orderNo].customSizes.push(label);
-                            mergedStage[label]=Number(row[colIndex])||0;
+                            const lk=sizeSquash(label), cellVal=Number(row[colIndex])||0;
+                            let known=grouped[orderNo].customSizes.find(sz=>sizeSquash(sz)===lk);
+                            if(!known){
+                                // Column belongs to another order unless this order declared the size.
+                                // Only hand-made rows (no saved size list) may adopt a column, and only with a real quantity.
+                                if(grouped[orderNo]._hasCustomMeta || !cellVal || isBaseSizeLabel(label)) return;
+                                known=label; grouped[orderNo].customSizes.push(label);
+                            }
+                            if(seenCust[lk] && !cellVal) return;
+                            seenCust[lk]=true;
+                            mergedStage[known]=cellVal;
                         });
+                        if(grouped[orderNo]._hasCustomMeta){
+                            Object.keys(mergedStage).forEach(k=>{ if(!isBaseSizeLabel(k) && !grouped[orderNo].customSizes.some(c=>sizeSquash(c)===sizeSquash(k))) delete mergedStage[k]; });
+                        }
                         grouped[orderNo].stages[stage]=normalizeOrderStageSizes(mergedStage, grouped[orderNo].customSizes);
                     }
                 }
                 orders=Object.values(grouped).map(o=>{
-                    delete o._savedStages;
+                    delete o._savedStages; const metaKnown=!!o._hasCustomMeta; delete o._hasCustomMeta;
                     if(!o.sizeBreakdown||!Object.keys(o.sizeBreakdown).length) o.sizeBreakdown=JSON.parse(JSON.stringify(o.stages||{}));
                     STAGES.forEach(stg=>{
                         o.stages[stg]=normalizeOrderStageSizes(o.stages[stg]||{},o.customSizes);
                         o.sizeBreakdown[stg]=normalizeOrderStageSizes(o.sizeBreakdown[stg]||o.stages[stg],o.customSizes);
+                        if(metaKnown) [o.stages[stg],o.sizeBreakdown[stg]].forEach(obj=>Object.keys(obj||{}).forEach(k=>{ if(!isBaseSizeLabel(k) && !o.customSizes.some(c=>sizeSquash(c)===sizeSquash(k))) delete obj[k]; }));
                     });
                     return o;
                 });
