@@ -1245,8 +1245,8 @@ body:not(.kour-authenticated) #kour-sidebar,body:not(.kour-authenticated) #kour-
                 </div>
 
                 <div class="rounded-xl border border-slate-200 overflow-hidden">
-                    <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap justify-between gap-2"><div><h3 id="new-report-group-title" class="text-sm font-black text-slate-900">Production by Order</h3><p class="text-[10px] text-slate-500">REQ comes from the order’s Req stage. Actual comes only from Sewing / Offline daily production entries in the selected month.</p></div><span id="new-report-count" class="text-[10px] font-bold text-slate-500"></span></div>
-                    <div class="overflow-x-auto"><table class="w-full text-xs"><thead class="bg-white text-[9px] uppercase"><tr><th class="p-2 text-left">Category</th><th class="p-2 text-left">PO</th><th class="p-2 text-left">Buyer</th><th class="p-2 text-right">REQ / Plan</th><th class="p-2 text-right">Cutting</th><th class="p-2 text-right">Sewing / Offline</th><th class="p-2 text-right">Rejacet</th><th class="p-2 text-right">Balance</th><th class="p-2 text-right">Progress</th></tr></thead><tbody id="new-report-tbody"></tbody></table></div>
+                    <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap justify-between gap-2"><div><h3 id="new-report-group-title" class="text-sm font-black text-slate-900">Production by Order</h3><p class="text-[10px] text-slate-500">REQ comes from the order’s Req stage. Cutting, Sewing / Offline and Rejacet are cumulative up to the end of the selected month, so an order completed in a later month still shows as In Progress here.</p></div><span id="new-report-count" class="text-[10px] font-bold text-slate-500"></span></div>
+                    <div class="overflow-x-auto"><table class="w-full text-xs"><thead class="bg-white text-[9px] uppercase"><tr><th class="p-2 text-left">Category</th><th class="p-2 text-left">PO</th><th class="p-2 text-left">Buyer</th><th class="p-2 text-right">REQ / Plan</th><th class="p-2 text-right">Cutting</th><th class="p-2 text-right">Sewing / Offline</th><th class="p-2 text-right">Rejacet</th><th class="p-2 text-right">Balance</th><th class="p-2 text-right">Progress</th><th class="p-2 text-left">Status (as of month end)</th></tr></thead><tbody id="new-report-tbody"></tbody></table></div>
                 </div>
 
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -3836,6 +3836,8 @@ function testFabricInventory() {
             idle(()=>{ const pending=kourPendingLocalWrites.get(key); if(pending===json){ try{localStorage.setItem(key,json);kourPendingLocalWrites.delete(key);}catch(e){console.error('Local cache write:',e);} } });
         }
 
+        // An order can only be Completed once an Actual Delivery Date is entered.
+        function kourCompletedNeedsDate(status,date){ return String(status||'').trim().toLowerCase()==='completed' && !String(date||'').trim(); }
         function saveOrdersToLocalStorage() {
             localStorage.setItem('apparel_orders', JSON.stringify(orders));
             updateStats();
@@ -7019,6 +7021,12 @@ function testFabricInventory() {
                 const customVal = document.getElementById('form-custom-status').value.trim();
                 statusVal = customVal || "In Production";
             }
+            if (kourCompletedNeedsDate(statusVal, document.getElementById('form-delivery-date').value)) {
+                const dd = document.getElementById('form-delivery-date');
+                if (dd) { try { dd.scrollIntoView({block:'center'}); } catch(e){} dd.focus(); }
+                showAlert('Order cannot be set to Completed without an Actual Delivery Date. Enter the Actual Delivery Date first.', true);
+                return;
+            }
 
             const existingOrder = orderId ? orders.find(o=>String(o.id)===String(orderId)) : null;
             const stages = {};
@@ -7828,7 +7836,7 @@ function testFabricInventory() {
             fillReportSelect('monthly-filter-item',reportUnique(orders.map(o=>o.item)),'All Items',old.item);
             fillReportSelect('monthly-filter-colour',reportUnique(orders.map(o=>o.colour)),'All Colours',old.colour);
             fillReportSelect('monthly-filter-line',reportUnique(orders.map(o=>o.line)),'All Lines',old.line);
-            fillReportSelect('monthly-filter-status',reportUnique(orders.map(o=>o.status)),'All Status',old.status);
+            fillReportSelect('monthly-filter-status',reportUnique(orders.map(o=>o.status).concat(['In Progress'])),'All Status',old.status);
         }
         function resetNewMonthlyReportFilters(){ ['monthly-filter-buyer','monthly-filter-order','monthly-filter-po','monthly-filter-item','monthly-filter-colour','monthly-filter-line','monthly-filter-status','monthly-filter-department'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';}); const g=document.getElementById('monthly-group-by');if(g)g.value='order'; generateMonthlyReport(); }
         function refreshReportsDashboard(){ populateNewMonthlyReportFilters(); generateMonthlyReport(); }
@@ -7849,6 +7857,19 @@ function testFabricInventory() {
             const sewingEntries=productionEntries.filter(e=>reportEntryDate(e)>=from&&reportEntryDate(e)<=to&&reportIsSewing(e));
             const periodEntries=productionEntries.filter(e=>reportEntryDate(e)>=from&&reportEntryDate(e)<=to);
             const sameOrder=(e,o)=>(String(e.orderId||'')===String(o.id||'') || (e.orderNo&&String(e.orderNo).trim()===String(o.orderNo||'').trim()));
+            const curMonth=kourTodayISO().slice(0,7);
+            const isoOf=v=>{const s=String(v||'').trim();if(!s)return '';return /^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(0,10):(toISODate(s)||'');};
+            // State of an order AS OF the end of the selected month (so an order closed in December still shows "In Progress" in October)
+            const monthState=o=>{
+                const orderDate=isoOf(o.date), isDone=String(o.status||'').trim().toLowerCase()==='completed', closeDate=isDone?isoOf(o.deliveryDate):'';
+                const doneByEnd=isDone&&(!closeDate||closeDate<=to);
+                return {orderDate,isDone,closeDate,doneByEnd,
+                    closedBefore:doneByEnd&&!!closeDate&&closeDate<from,
+                    closedInMonth:doneByEnd&&!!closeDate&&closeDate>=from,
+                    notYetPlaced:!!orderDate&&orderDate>to,
+                    status:doneByEnd?(o.status||'Completed'):(isDone?'In Progress':(o.status||'In Progress')),
+                    stageVisible:isDone?doneByEnd:month>=curMonth};
+            };
             let pool=orders.filter(o=>{
                 if(f.buyer&&String(o.buyer)!==f.buyer)return false;
                 if(f.order&&String(o.id)!==f.order)return false;
@@ -7856,10 +7877,12 @@ function testFabricInventory() {
                 if(f.item&&String(o.item)!==f.item)return false;
                 if(f.colour&&String(o.colour)!==f.colour)return false;
                 if(f.line&&String(o.line)!==f.line)return false;
-                if(f.status&&String(o.status)!==f.status)return false;
-                const orderInMonth=String(o.date||'').slice(0,7)===month;
+                const ms=monthState(o);
+                if(f.status&&String(ms.status)!==f.status)return false;
+                if(ms.notYetPlaced||ms.closedBefore)return false;
+                const orderInMonth=ms.orderDate.slice(0,7)===month;
                 const hasPeriodEntry=periodEntries.some(e=>sameOrder(e,o));
-                return orderInMonth || hasPeriodEntry;
+                return orderInMonth || hasPeriodEntry || ms.closedInMonth;
             });
             if(f.department){
                 const dept=f.department.toLowerCase();
@@ -7875,26 +7898,34 @@ function testFabricInventory() {
                     return periodEntries.some(e=>sameOrder(e,o)&&reportIsDept(e,f.department));
                 });
             }
-            const sewingForOrder=o=>{ const stageOffline=calcSum(o.stages?.Offline||{}); const dailyOffline=sewingEntries.filter(e=>sameOrder(e,o)).reduce((a,e)=>a+(Number(e.qty)||0),0); return Math.max(stageOffline,dailyOffline); };
-            const rows=pool.map(o=>({o,plan:reportReqQty(o),cut:calcSum(o.stages?.Cutting||{}),actual:sewingForOrder(o),rej:calcSum(o.stages?.Rejacet||{})}));
+            // Quantities are cumulative up to the END of the selected month, built from dated production entries.
+            // Any stage quantity that has no dated entry is only counted once the order is finished / in the current month.
+            const asOfQty=(o,test,stageKey,ms)=>{
+                const all=productionEntries.filter(e=>sameOrder(e,o)&&test(e));
+                const life=all.reduce((a,e)=>a+(Number(e.qty)||0),0);
+                const upto=all.filter(e=>{const d=reportEntryDate(e);return d&&d<=to;}).reduce((a,e)=>a+(Number(e.qty)||0),0);
+                const stageTotal=calcSum(o.stages?.[stageKey]||{});
+                return upto+(ms.stageVisible?Math.max(0,stageTotal-life):0);
+            };
+            const rows=pool.map(o=>{const ms=monthState(o);return {o,ms,plan:reportReqQty(o),cut:asOfQty(o,e=>reportIsDept(e,'Cutting'),'Cutting',ms),actual:asOfQty(o,reportIsSewing,'Offline',ms),rej:asOfQty(o,e=>reportIsDept(e,'Rejacet'),'Rejacet',ms)};});
             const totalPlan=rows.reduce((a,r)=>a+r.plan,0),totalActual=rows.reduce((a,r)=>a+r.actual,0),totalCut=rows.reduce((a,r)=>a+r.cut,0),totalRej=rows.reduce((a,r)=>a+r.rej,0),balance=Math.max(0,totalPlan-totalActual),pct=totalPlan?Math.min(100,totalActual/totalPlan*100):0;
             const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
-            set('new-report-period',`Month: ${month} (${from} to ${to})`);set('new-report-generated',`Generated ${new Date().toLocaleString()}`);set('new-rpt-orders',rows.length.toLocaleString());set('new-rpt-plan',totalPlan.toLocaleString());set('new-rpt-actual',totalActual.toLocaleString());set('new-rpt-balance',balance.toLocaleString());set('new-rpt-cutting',totalCut.toLocaleString());set('new-rpt-rejacet',totalRej.toLocaleString());
+            set('new-report-period',`Month: ${month} (${from} to ${to}) · figures and status as of ${to}`);set('new-report-generated',`Generated ${new Date().toLocaleString()}`);set('new-rpt-orders',rows.length.toLocaleString());set('new-rpt-plan',totalPlan.toLocaleString());set('new-rpt-actual',totalActual.toLocaleString());set('new-rpt-balance',balance.toLocaleString());set('new-rpt-cutting',totalCut.toLocaleString());set('new-rpt-rejacet',totalRej.toLocaleString());
             const group=val('monthly-group-by')||'order', groupNames={order:'Order',buyer:'Buyer',item:'Item',colour:'Colour',line:'Line',status:'Status',department:'Department'};
             const grouped={};
             if(group==='department'){
                 ['Cutting','Offline / Sewing','Rejacet','Req'].forEach(d=>{const key=d.toLowerCase();grouped[d]={label:d,po:'',buyer:'',plan:0,cut:0,actual:0,rej:0};});
                 rows.forEach(r=>{grouped['Cutting'].cut+=r.cut;grouped['Offline / Sewing'].actual+=r.actual;grouped['Rejacet'].rej+=r.rej;grouped['Req'].plan+=r.plan;});
-            } else rows.forEach(r=>{const key=group==='order'?r.o.id:String(r.o[group]||'Unassigned');if(!grouped[key])grouped[key]={label:group==='order'?r.o.orderNo:(r.o[group]||'Unassigned'),po:group==='order'?'':r.o.poNo,buyer:group==='buyer'?r.o.buyer:r.o.buyer,plan:0,cut:0,actual:0,rej:0};grouped[key].plan+=r.plan;grouped[key].cut+=r.cut;grouped[key].actual+=r.actual;grouped[key].rej+=r.rej;});
+            } else rows.forEach(r=>{const gv=group==='status'?r.ms.status:r.o[group];const key=group==='order'?r.o.id:String(gv||'Unassigned');if(!grouped[key])grouped[key]={label:group==='order'?r.o.orderNo:(gv||'Unassigned'),po:group==='order'?'':r.o.poNo,buyer:group==='buyer'?r.o.buyer:r.o.buyer,status:group==='order'?(r.ms.status+(r.ms.closedInMonth&&r.ms.closeDate?' · '+r.ms.closeDate:'')):(group==='status'?r.ms.status:''),plan:0,cut:0,actual:0,rej:0};grouped[key].plan+=r.plan;grouped[key].cut+=r.cut;grouped[key].actual+=r.actual;grouped[key].rej+=r.rej;});
             const groupedRows=Object.values(grouped).sort((a,b)=>b.actual-a.actual||b.plan-a.plan);
             set('new-report-group-title',`Production by ${groupNames[group]}`);set('new-report-count',`${groupedRows.length} categories`);
-            const body=document.getElementById('new-report-tbody');body.innerHTML=groupedRows.length?groupedRows.map(r=>{const bal=Math.max(0,r.plan-r.actual),p=r.plan?Math.min(100,r.actual/r.plan*100):0;return `<tr class="border-b"><td class="p-2 font-bold">${r.label||'-'}</td><td class="p-2">${r.po||'-'}</td><td class="p-2">${r.buyer||'-'}</td><td class="p-2 text-right">${r.plan.toLocaleString()}</td><td class="p-2 text-right">${r.cut.toLocaleString()}</td><td class="p-2 text-right font-semibold">${r.actual.toLocaleString()}</td><td class="p-2 text-right">${r.rej.toLocaleString()}</td><td class="p-2 text-right font-bold">${bal.toLocaleString()}</td><td class="p-2 text-right font-black">${p.toFixed(1)}%</td></tr>`;}).join(''):'<tr><td colspan="9" class="p-6 text-center text-slate-400">No production data matches the selected month and filters.</td></tr>';
+            const body=document.getElementById('new-report-tbody');body.innerHTML=groupedRows.length?groupedRows.map(r=>{const bal=Math.max(0,r.plan-r.actual),p=r.plan?Math.min(100,r.actual/r.plan*100):0;return `<tr class="border-b"><td class="p-2 font-bold">${r.label||'-'}</td><td class="p-2">${r.po||'-'}</td><td class="p-2">${r.buyer||'-'}</td><td class="p-2 text-right">${r.plan.toLocaleString()}</td><td class="p-2 text-right">${r.cut.toLocaleString()}</td><td class="p-2 text-right font-semibold">${r.actual.toLocaleString()}</td><td class="p-2 text-right">${r.rej.toLocaleString()}</td><td class="p-2 text-right font-bold">${bal.toLocaleString()}</td><td class="p-2 text-right font-black">${p.toFixed(1)}%</td><td class="p-2 whitespace-nowrap">${r.status||'-'}</td></tr>`;}).join(''):'<tr><td colspan="10" class="p-6 text-center text-slate-400">No production data matches the selected month and filters.</td></tr>';
             const daily={};sewingEntries.forEach(e=>{const d=reportEntryDate(e);daily[d]=(daily[d]||0)+(Number(e.qty)||0);});const dailyEl=document.getElementById('new-report-daily');const ds=Object.entries(daily).sort((a,b)=>a[0].localeCompare(b[0]));dailyEl.innerHTML=ds.length?ds.map(([d,q])=>`<div class="flex justify-between bg-slate-50 rounded-lg px-3 py-2"><span class="text-[11px] font-bold">${d}</span><b class="text-sm">${q.toLocaleString()} pcs</b></div>`).join(''):'<div class="text-xs text-slate-400 text-center py-4">No Sewing / Offline output in this month.</div>';
             const applied=[['Buyer',f.buyer],['Order',f.order?document.getElementById('monthly-filter-order')?.selectedOptions[0]?.textContent:'' ],['PO',f.po],['Item',f.item],['Colour',f.colour],['Line',f.line],['Status',f.status],['Department',f.department]].filter(x=>x[1]);const af=document.getElementById('new-report-applied-filters');af.innerHTML=applied.length?applied.map(x=>`<span class="px-2 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold">${x[0]}: ${x[1]}</span>`).join(''):'<span class="text-xs text-slate-400">No category filters applied — full month.</span>';
             window.__kourMonthlyReportRows=groupedRows;window.__kourMonthlyReportMeta={month,from,to,group,filters:f};
         }
         function exportNewMonthlyReportCSV(){
-            const rows=window.__kourMonthlyReportRows||[];const head=['Category','PO','Buyer','REQ / Plan','Cutting','Sewing / Offline','Rejacet','Balance','Progress'];const data=[head,...rows.map(r=>{const bal=Math.max(0,r.plan-r.actual),p=r.plan?Math.min(100,r.actual/r.plan*100):0;return [r.label,r.po,r.buyer,r.plan,r.cut,r.actual,r.rej,bal,p.toFixed(1)+'%'];})];const csv=data.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download=`KOUR_Monthly_Production_Report_${window.__kourMonthlyReportMeta?.month||kourTodayISO()}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500);
+            const rows=window.__kourMonthlyReportRows||[];const head=['Category','PO','Buyer','REQ / Plan','Cutting','Sewing / Offline','Rejacet','Balance','Progress','Status'];const data=[head,...rows.map(r=>{const bal=Math.max(0,r.plan-r.actual),p=r.plan?Math.min(100,r.actual/r.plan*100):0;return [r.label,r.po,r.buyer,r.plan,r.cut,r.actual,r.rej,bal,p.toFixed(1)+'%',r.status||''];})];const csv=data.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download=`KOUR_Monthly_Production_Report_${window.__kourMonthlyReportMeta?.month||kourTodayISO()}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500);
         }
         async function exportNewMonthlyReportPDF(){await kourEnsurePDF();const el=document.getElementById('new-monthly-report-print-area');const opt={margin:.3,filename:`KOUR_Monthly_Production_Report_${window.__kourMonthlyReportMeta?.month||kourTodayISO()}.pdf`,image:{type:'jpeg',quality:.98},html2canvas:{scale:2},jsPDF:{unit:'in',format:'a4',orientation:'landscape'}};html2pdf().set(opt).from(el).save();}
         function populateReportFilters(){populateNewMonthlyReportFilters();}
@@ -10851,6 +10882,8 @@ function quick(){if(!can('orders'))return;picked.clear();populateModalStatuses()
  list();dlg.showModal();}
 async function bulk(){const status=$('qa-s').value,L=orders.filter(o=>picked.has(String(o.id)));
  if(!L.length||!status){showAlert('Select at least one order and a status.',true);return;}
+ const noDate=L.filter(o=>kourCompletedNeedsDate(status,o.deliveryDate));
+ if(noDate.length){showAlert('Cannot set Completed without an Actual Delivery Date. Add the date first for: '+noDate.map(o=>o.orderNo).join(', '),true);return;}
  if(!confirm('Set '+L.length+' order(s) to "'+status+'"?'))return;
  L.forEach(o=>o.status=status);saveOrdersToLocalStorage();renderOrdersTable();dlg.close();showAlert('Updating '+L.length+' order(s)… keep this page open.');
  for(const o of L){syncOrderToGoogleSheets('UPDATE',o);await new Promise(r=>setTimeout(r,900));}
@@ -10950,6 +10983,23 @@ document.addEventListener('keydown',e=>{if(!loggedIn())return;const mod=e.ctrlKe
  #k-pal .k-mini{display:none!important}
 }
 </style>
+<script id="kour-delivery-guard">
+/* Picking "Completed" in the order form without an Actual Delivery Date: warn right away and jump to the date field */
+(function(){
+  function wire(){
+    var s=document.getElementById('form-status'), d=document.getElementById('form-delivery-date');
+    if(!s||!d||s.__kdg)return; s.__kdg=1;
+    s.addEventListener('change',function(){
+      if(String(s.value||'').trim().toLowerCase()==='completed' && !String(d.value||'').trim()){
+        try{d.scrollIntoView({block:'center'});}catch(e){}
+        d.focus();
+        if(typeof showAlert==='function')showAlert('Enter the Actual Delivery Date to complete this order. It cannot be saved as Completed without it.',true);
+      }
+    });
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wire);else wire();
+})();
+</script>
 
 </body>
 </html>
