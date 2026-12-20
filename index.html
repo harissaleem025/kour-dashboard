@@ -4997,11 +4997,12 @@ function testFabricInventory() {
                 }
             });
 
-            // New spec files (PDF / image) are converted to small images and stored inside the revision JSON (Google Sheet cell).
+            // New spec files (PDF / image) are uploaded in full quality to the 'Spec Files' tab of the Google Sheet (no Drive); the record keeps a small reference.
+            const pendingSampleId = sampleId || `smp_${Date.now()}`;
             if (specUploads.length) {
                 if (saveBtn) { saveBtn.disabled = true; saveBtn.dataset.specText = saveBtn.textContent; saveBtn.textContent = 'Preparing spec files…'; }
                 try {
-                    await kourPrepareInlineSpecs(newRevisions, specUploads);
+                    await kourPrepareInlineSpecs(newRevisions, specUploads, pendingSampleId, (t) => { if (saveBtn) saveBtn.textContent = t; });
                 } catch (specErr) {
                     console.error('Spec prepare error:', specErr);
                     showAlert('Spec file problem: ' + (specErr?.message || specErr) + ' Nothing was saved.', true);
@@ -5016,7 +5017,7 @@ function testFabricInventory() {
             const existingSample = existingIdx >= 0 ? samples[existingIdx] : null;
             const sampleObj = {
                 ...(existingSample || {}),
-                id: sampleId || `smp_${Date.now()}`,
+                id: pendingSampleId,
                 sampleRefNo,
                 styleName,
                 buyer,
@@ -11541,17 +11542,18 @@ document.addEventListener('keydown',e=>{if(!loggedIn())return;const mod=e.ctrlKe
 }
 </style>
 <script id="kour-sample-spec">
-/* KOUR: per-revision spec files (PDF / image) stored INSIDE the Google Sheet revision JSON (no Drive / script change needed) */
+/* KOUR: per-revision spec files (PDF / image). Original file is stored in the 'Spec Files' tab of the Google Sheet (no Google Drive). */
 (function(){
- var MAX_BYTES=12*1024*1024, CELL_LIMIT=46000, META_OVERHEAD=240, MAX_PDF_PAGES=3;
+ var MAX_BYTES=8*1024*1024;
  var esc=function(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
  var isPdf=function(f){return /pdf/i.test(f.type||'')||/\.pdf$/i.test(f.name||'');};
  var isImg=function(f){return /^image\//i.test(f.type||'')||/\.(jpe?g|png|webp|gif|heic|heif)$/i.test(f.name||'');};
  var warn=function(m,e){if(typeof showAlert==='function')showAlert(m,e!==false);else alert(m);};
  var icon=function(f){return (/pdf/i.test(f.source||f.type||''))?'fa-file-pdf':'fa-image';};
- /* open: inline image -> in-app viewer; old Drive entries -> link */
+ /* open: sheet-stored spec -> sharp viewer; old inline JPEG -> lightbox; old Drive entries -> link */
  function openFile(f){
   if(!f)return;
+  if(f.specId&&typeof window.kourOpenSpecViewer==='function'){window.kourOpenSpecViewer(f);return;}
   if(f.data&&typeof openLightbox==='function'){openLightbox(f.data,f.name||'Spec');return;}
   var u=f.url||(f.fileId?'https://drive.google.com/file/d/'+encodeURIComponent(f.fileId)+'/view':'');
   if(u)window.open(u,'_blank','noopener');
@@ -11579,7 +11581,7 @@ document.addEventListener('keydown',e=>{if(!loggedIn())return;const mod=e.ctrlKe
   rev._pending=Array.isArray(rev._pending)?rev._pending:[];
   files.forEach(function(f){
    if(!isPdf(f)&&!isImg(f))bad.push(f.name+' (only PDF or image files)');
-   else if(f.size>MAX_BYTES)bad.push(f.name+' (larger than 12 MB)');
+   else if(f.size>MAX_BYTES)bad.push(f.name+' (larger than 8 MB)');
    else rev._pending.push(f);
   });
   input.value='';
@@ -11593,64 +11595,282 @@ document.addEventListener('keydown',e=>{if(!loggedIn())return;const mod=e.ctrlKe
   else (rev._pending||[]).splice(j,1);
   renderSampleRevisionsList();
  };
- /* ---- turning files into small JPEGs that fit one Google Sheets cell ---- */
- function loadImage(file){return new Promise(function(res,rej){var u=URL.createObjectURL(file),im=new Image();im.onload=function(){URL.revokeObjectURL(u);res(im);};im.onerror=function(){URL.revokeObjectURL(u);rej(new Error('Could not read image '+file.name));};im.src=u;});}
+ /* ================= Sheet-only spec storage + sharp viewer =================
+    Upload : the ORIGINAL file is sent as base64 parts to the 'Spec Files' tab of the Google Sheet (no Drive, no downscaling).
+    The sample record keeps only a small reference {specId,name,type,pages,bytes}.
+    View   : bytes are fetched on demand (then cached on the device) and drawn with pdf.js at the screen's pixel density. */
+ var PART=40000,BATCH=8,MAX_IMG_SIDE=2600,MAX_PIXELS=12e6;
+ var sleep=function(ms){return new Promise(function(r){setTimeout(r,ms);});};
+ var cloudOn=function(){try{return typeof syncUrl==='string'&&!!syncUrl;}catch(e){return false;}};
+ function api(action,data){
+  if(typeof window.kourApi==='function')return window.kourApi(action,data);
+  return fetch(syncUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:action,data:data})}).then(function(r){return r.json();});
+ }
+ /* ---- small on-device cache (IndexedDB). Spec ids never change content, so a cached copy is always valid ---- */
+ var memCache={};
+ function idb(){return new Promise(function(res){try{var rq=indexedDB.open('kour-spec-cache',1);rq.onupgradeneeded=function(){rq.result.createObjectStore('files');};rq.onsuccess=function(){res(rq.result);};rq.onerror=function(){res(null);};}catch(e){res(null);}});}
+ function cacheGet(id){return idb().then(function(db){if(!db)return null;return new Promise(function(res){try{var r=db.transaction('files').objectStore('files').get(id);r.onsuccess=function(){res(r.result||null);};r.onerror=function(){res(null);};}catch(e){res(null);}});});}
+ function cachePut(id,rec){return idb().then(function(db){if(!db)return;return new Promise(function(res){try{
+  rec.ts=Date.now();var tx=db.transaction('files','readwrite'),st=tx.objectStore('files');st.put(rec,id);
+  var items=[],cur=st.openCursor();cur.onsuccess=function(){var c=cur.result;if(c){items.push({k:c.key,t:(c.value&&c.value.ts)||0});c.continue();}else if(items.length>40){items.sort(function(a,b){return a.t-b.t;});items.slice(0,items.length-40).forEach(function(x){st.delete(x.k);});}};
+  tx.oncomplete=function(){res();};tx.onerror=function(){res();};tx.onabort=function(){res();};}catch(e){res();}});});}
+ function b64Part(s){var bin=atob(s),n=bin.length,u=new Uint8Array(n);for(var i=0;i<n;i++)u[i]=bin.charCodeAt(i);return u;}
+ function blobToB64(blob){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){var s=String(r.result);res(s.slice(s.indexOf(',')+1));};r.onerror=function(){rej(new Error('Could not read '+(blob.name||'the file')));};r.readAsDataURL(blob);});}
+ function newSpecId(){return 'sp_'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);}
+
+ function loadImage(file){return new Promise(function(res,rej){var u=URL.createObjectURL(file),im=new Image();im.onload=function(){URL.revokeObjectURL(u);res(im);};im.onerror=function(){URL.revokeObjectURL(u);rej(new Error('Could not read image '+file.name+' (use a JPG or PNG).'));};im.src=u;});}
  function loadPdfJs(){
   if(window.pdfjsLib)return Promise.resolve(window.pdfjsLib);
-  return new Promise(function(res,rej){
+  if(loadPdfJs.p)return loadPdfJs.p;
+  loadPdfJs.p=new Promise(function(res,rej){
    var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
-   s.onload=function(){try{window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';res(window.pdfjsLib);}catch(e){rej(e);}};
-   s.onerror=function(){rej(new Error('PDF reader could not be loaded (internet needed once). Attach the spec as an image instead, or try again online.'));};
+   s.onload=function(){try{window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';res(window.pdfjsLib);}catch(e){loadPdfJs.p=null;rej(e);}};
+   s.onerror=function(){loadPdfJs.p=null;rej(new Error('PDF reader could not be loaded (internet needed once).'));};
    document.head.appendChild(s);
   });
+  return loadPdfJs.p;
  }
- async function pdfToCanvases(file){
-  var lib=await loadPdfJs();var buf=await file.arrayBuffer();
-  var pdf=await lib.getDocument({data:buf}).promise;var out=[];var n=Math.min(pdf.numPages,MAX_PDF_PAGES);
-  for(var p=1;p<=n;p++){
-   var page=await pdf.getPage(p),vp0=page.getViewport({scale:1}),sc=Math.min(2.5,1500/Math.max(vp0.width,vp0.height)),vp=page.getViewport({scale:sc});
-   var c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);
-   var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
-   await page.render({canvasContext:x,viewport:vp}).promise;
-   out.push({src:c,w:c.width,h:c.height,label:' p'+p+(pdf.numPages>n?' of '+pdf.numPages:'')});
+
+ /* ---- upload ---- */
+ async function prepareFile(f){
+  if(isPdf(f)){
+   var pages=0;
+   try{var lib=await loadPdfJs();var doc=await lib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;pages=doc.numPages;try{doc.destroy();}catch(e){}}
+   catch(e){if(e&&/InvalidPDF|Missing PDF/i.test(String(e.name||e.message)))throw new Error(f.name+' is not a valid PDF file.');}
+   return {blob:f.slice(0,f.size,'application/pdf'),name:f.name,type:'application/pdf',source:'pdf',pages:pages};
   }
-  return out;
+  var im=await loadImage(f),w=im.naturalWidth||im.width,h=im.naturalHeight||im.height,s=Math.min(1,MAX_IMG_SIDE/Math.max(w,h));
+  if(s===1&&f.size<=2.5*1024*1024&&/^image\/(jpeg|png|webp)$/i.test(f.type))return {blob:f,name:f.name,type:f.type,source:'image',pages:1};
+  var c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*s));c.height=Math.max(1,Math.round(h*s));
+  var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+  var blob=await new Promise(function(r){c.toBlob(r,'image/jpeg',.9);});
+  if(!blob)throw new Error('Could not process image '+f.name);
+  return {blob:blob,name:f.name,type:'image/jpeg',source:'image',pages:1};
  }
- function fitJpeg(src,sw,sh,target){
-  var widths=[1500,1200,1000,820,660,520,420],quals=[.72,.58,.46,.36,.28];
-  for(var a=0;a<widths.length;a++){
-   var s=Math.min(1,widths[a]/Math.max(sw,sh)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(sw*s));c.height=Math.max(1,Math.round(sh*s));
-   var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(src,0,0,c.width,c.height);
-   for(var b=0;b<quals.length;b++){var d=c.toDataURL('image/jpeg',quals[b]);if(d.length<=target)return d;}
-  }
-  return null;
- }
- /* Called by the sample save: converts every newly attached file and stores it inside the revision's specFiles. */
- window.kourPrepareInlineSpecs=async function(newRevisions,specUploads){
-  var sources=[];
-  for(var u=0;u<specUploads.length;u++){
-   var up=specUploads[u];
-   for(var i=0;i<up.files.length;i++){
-    var f=up.files[i];
-    if(isPdf(f)){(await pdfToCanvases(f)).forEach(function(pg){sources.push({u:u,name:f.name+pg.label,source:'pdf',src:pg.src,w:pg.w,h:pg.h});});}
-    else{var im=await loadImage(f);sources.push({u:u,name:f.name,source:'image',src:im,w:im.naturalWidth||im.width,h:im.naturalHeight||im.height});}
+ async function uploadToSheet(specId,sampleId,name,mime,b64,onProgress){
+  var total=Math.ceil(b64.length/PART);
+  if(total>400)throw new Error(name+' is too large for the Google Sheet (limit about 12 MB).');
+  for(var n=1;n<=total;n+=BATCH){
+   var parts=[];for(var k=n;k<Math.min(total+1,n+BATCH);k++)parts.push({n:k,d:b64.substr((k-1)*PART,PART)});
+   var ok=false,lastErr=null;
+   for(var t=0;t<3&&!ok;t++){
+    try{var r=await api('SPEC_FILE_PUT',{specId:specId,sampleId:sampleId,name:name,mime:mime,total:total,parts:parts});
+     if(r&&r.status==='SUCCESS')ok=true;
+     else{lastErr=new Error((r&&r.message)||'Google Sheet did not accept the file.');if(r&&/permission|session|login|expired|denied|Unknown/i.test(String(r.message||'')))break;}}
+    catch(e){lastErr=new Error('Network problem while uploading. '+(e&&e.message||''));}
+    if(!ok)await sleep(900*(t+1));
    }
+   if(!ok)throw lastErr||new Error('Upload failed.');
+   if(onProgress)onProgress(Math.min(total,n+BATCH-1)/total);
   }
-  if(!sources.length)return;
-  var used=JSON.stringify(newRevisions).length;
-  var room=CELL_LIMIT-used-sources.length*META_OVERHEAD;
-  var target=Math.min(20000,Math.floor(room/sources.length));
-  if(target<5000)throw new Error('Not enough room in the Google Sheet cell for '+sources.length+' spec image(s). Remove an older spec or attach fewer / smaller files (about '+Math.max(0,Math.floor(room/1000))+' KB left for this sample).');
-  var results=[];
-  for(var k=0;k<sources.length;k++){
-   var s=sources[k],data=fitJpeg(s.src,s.w,s.h,target);
-   if(!data)throw new Error(s.name+' is too detailed to fit in the Google Sheet cell. Use a smaller/simpler image or fewer files.');
-   results.push({u:s.u,file:{name:s.name,type:'image/jpeg',source:s.source,data:data,addedAt:new Date().toISOString()}});
+ }
+ /* Called by the sample save: uploads every newly attached file and stores a small reference in the revision's specFiles. */
+ window.kourPrepareInlineSpecs=async function(newRevisions,specUploads,sampleId,setStatus){
+  var cloud=cloudOn(),uploaded=[],say=typeof setStatus==='function'?setStatus:function(){};
+  try{
+   var all=[];specUploads.forEach(function(up){up.files.forEach(function(f){all.push({up:up,f:f});});});
+   for(var i=0;i<all.length;i++){
+    var up=all[i].up,f=all[i].f,tag=all.length>1?(' '+(i+1)+'/'+all.length):'';
+    say('Reading spec'+tag+'…');
+    var prep=await prepareFile(f);
+    if(prep.blob.size>MAX_BYTES)throw new Error(prep.name+' is larger than 8 MB.');
+    var specId=newSpecId(),b64=await blobToB64(prep.blob);
+    if(cloud){
+     await uploadToSheet(specId,sampleId,prep.name,prep.type,b64,function(p){say('Uploading spec'+tag+' '+Math.round(p*100)+'%');});
+     uploaded.push(specId);
+    }
+    try{var buf=await prep.blob.arrayBuffer();memCache[specId]=new Blob([buf],{type:prep.type});await cachePut(specId,{buf:buf,name:prep.name,type:prep.type});}catch(e){}
+    up.rev.specFiles=(up.rev.specFiles||[]).concat([{name:prep.name,type:prep.type,source:prep.source,specId:specId,bytes:prep.blob.size,pages:prep.pages||0,local:!cloud,addedAt:new Date().toISOString()}]);
+   }
+   specUploads.forEach(function(up){var cr=currentRevisions[up.idx];if(cr){cr.specFiles=up.rev.specFiles.slice();cr._pending=[];}});
+   if(!cloud)warn('Spec file kept on this device only. Connect Google Sheets in Settings so other devices can open it.');
+  }catch(err){
+   if(cloud&&uploaded.length){try{await api('SPEC_FILE_DELETE',{specIds:uploaded});}catch(e){}}
+   throw err;
   }
-  results.forEach(function(r){var up=specUploads[r.u];up.rev.specFiles=(up.rev.specFiles||[]).concat([r.file]);});
-  specUploads.forEach(function(up){var cr=currentRevisions[up.idx];if(cr){cr.specFiles=up.rev.specFiles.slice();cr._pending=[];}});
-  if(JSON.stringify(newRevisions).length>CELL_LIMIT+1500)throw new Error('The revision log is too large for one Google Sheet cell. Remove some spec files.');
  };
+
+ /* ---- download from the sheet ---- */
+ async function getSpecBlob(f,onProgress){
+  var id=f.specId;
+  if(memCache[id])return memCache[id];
+  var c=await cacheGet(id);
+  if(c&&c.buf){var cb=new Blob([c.buf],{type:c.type||f.type||'application/octet-stream'});memCache[id]=cb;return cb;}
+  if(!cloudOn())throw new Error('This spec is stored in the Google Sheet. Connect Google Sheets (Settings) and go online to open it.');
+  async function page(from){
+   var lastErr=null;
+   for(var t=0;t<3;t++){
+    try{var r=await api('SPEC_FILE_GET',{specId:id,from:from,count:8});if(r&&r.status==='SUCCESS')return r;lastErr=new Error((r&&r.message)||'Could not read the spec from Google Sheet.');if(r&&/not found|incomplete|permission|session/i.test(String(r.message||'')))break;}
+    catch(e){lastErr=new Error('Network problem while loading the spec.');}
+    await sleep(700*(t+1));
+   }
+   throw lastErr;
+  }
+  var first=await page(1),total=first.total,pieces=new Array(total),got=0;
+  first.parts.forEach(function(p,i){pieces[i]=b64Part(p);got++;});
+  if(onProgress)onProgress(got/total);
+  var starts=[];for(var s=1+first.parts.length;s<=total;s+=8)starts.push(s);
+  var qi=0;
+  async function worker(){while(qi<starts.length){var from=starts[qi++],r=await page(from);r.parts.forEach(function(p,i){pieces[from-1+i]=b64Part(p);got++;});if(onProgress)onProgress(got/total);}}
+  await Promise.all([worker(),worker(),worker()]);
+  for(var k=0;k<total;k++)if(!pieces[k])throw new Error('Spec download was incomplete. Please try again.');
+  var blob=new Blob(pieces,{type:f.type||first.mime||'application/octet-stream'});
+  memCache[id]=blob;
+  try{await cachePut(id,{buf:await blob.arrayBuffer(),name:f.name,type:blob.type});}catch(e){}
+  return blob;
+ }
+
+ /* ---- full-screen viewer (sharp at any zoom) ---- */
+ var V=null;
+ function injectCss(){
+  if(document.getElementById('kour-sv-css'))return;
+  var st=document.createElement('style');st.id='kour-sv-css';
+  st.textContent='#kour-sv{position:fixed;inset:0;z-index:9500;background:#0f172a;display:none;flex-direction:column;font-family:inherit}#kour-sv.open{display:flex}'
+  +'#kour-sv .bar{display:flex;align-items:center;gap:6px;padding:8px 10px;background:#020617;color:#e2e8f0;flex-wrap:wrap}#kour-sv .ttl{flex:1 1 140px;min-width:0;font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
+  +'#kour-sv .btn{background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:8px;min-width:34px;height:34px;padding:0 9px;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px}#kour-sv .btn:hover{background:#334155}#kour-sv .btn.x{background:#b91c1c;border-color:#b91c1c}'
+  +'#kour-sv .pg,#kour-sv .zm{font-size:11px;color:#94a3b8;min-width:44px;text-align:center;font-variant-numeric:tabular-nums}'
+  +'#kour-sv .scroll{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;position:relative;touch-action:pan-x pan-y}#kour-sv .pages{display:flex;flex-direction:column;align-items:center;gap:10px;padding:10px 8px 40px;min-width:100%;width:max-content;box-sizing:border-box}'
+  +'#kour-sv .pw{background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.5);position:relative;flex:none}#kour-sv .pw canvas,#kour-sv .pw img{display:block;width:100%;height:100%}'
+  +'#kour-sv .msg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#cbd5e1;font-size:13px;text-align:center;padding:20px;pointer-events:none}#kour-sv .msg .btn{pointer-events:auto}'
+  +'#kour-sv .fall{width:100%;height:100%;border:0;background:#fff}';
+  document.head.appendChild(st);
+ }
+ function build(){
+  if(document.getElementById('kour-sv'))return;
+  injectCss();
+  var d=document.createElement('div');d.id='kour-sv';d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');
+  d.innerHTML='<div class="bar"><div class="ttl"></div><span class="pg"></span>'
+   +'<button type="button" class="btn" data-a="out" title="Zoom out (-)"><i class="fa-solid fa-magnifying-glass-minus"></i></button><span class="zm">100%</span><button type="button" class="btn" data-a="in" title="Zoom in (+)"><i class="fa-solid fa-magnifying-glass-plus"></i></button><button type="button" class="btn" data-a="fit" title="Fit to width">Fit</button>'
+   +'<button type="button" class="btn" data-a="dl" title="Download original"><i class="fa-solid fa-download"></i></button><button type="button" class="btn" data-a="print" title="Print"><i class="fa-solid fa-print"></i></button><button type="button" class="btn x" data-a="close" title="Close (Esc)"><i class="fa-solid fa-xmark"></i></button></div>'
+   +'<div class="scroll"><div class="pages"></div><div class="msg"></div></div>';
+  document.body.appendChild(d);
+  var sc=d.querySelector('.scroll');
+  V={root:d,bar:d.querySelector('.bar'),ttl:d.querySelector('.ttl'),pg:d.querySelector('.pg'),zm:d.querySelector('.zm'),sc:sc,pages:d.querySelector('.pages'),msg:d.querySelector('.msg'),zoom:1,list:[],doc:null,blob:null,file:null,token:0,io:null,timer:0};
+  d.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-a]');if(!b)return;var a=b.getAttribute('data-a');
+   if(a==='close')closeViewer();else if(a==='in')setZoom(V.zoom*1.25);else if(a==='out')setZoom(V.zoom/1.25);else if(a==='fit')setZoom(1);else if(a==='dl')download();else if(a==='print')printIt();});
+  document.addEventListener('keydown',function(e){if(!V.root.classList.contains('open'))return;
+   if(e.key==='Escape')closeViewer();else if(e.key==='+'||e.key==='=')setZoom(V.zoom*1.25);else if(e.key==='-')setZoom(V.zoom/1.25);else if(e.key==='0')setZoom(1);});
+  sc.addEventListener('scroll',updatePageNo,{passive:true});
+  sc.addEventListener('wheel',function(e){if(!(e.ctrlKey||e.metaKey))return;e.preventDefault();setZoom(V.zoom*(e.deltaY<0?1.12:1/1.12));},{passive:false});
+  sc.addEventListener('dblclick',function(){setZoom(V.zoom>1.4?1:2.5);});
+  var pd=0,pz=1;
+  sc.addEventListener('touchstart',function(e){if(e.touches.length===2){pd=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);pz=V.zoom;}},{passive:true});
+  sc.addEventListener('touchmove',function(e){if(e.touches.length===2&&pd){e.preventDefault();var dd=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);setZoom(pz*dd/pd);}},{passive:false});
+  sc.addEventListener('touchend',function(e){if(e.touches.length<2)pd=0;},{passive:true});
+  window.addEventListener('resize',function(){if(V.root.classList.contains('open'))setZoom(V.zoom,true);});
+ }
+ function status(html){V.msg.innerHTML=html||'';V.msg.style.display=html?'flex':'none';}
+ function closeViewer(){
+  if(!V)return;V.token++;V.root.classList.remove('open');document.body.style.overflow=V.prevOverflow||'';
+  if(V.io){V.io.disconnect();V.io=null;}
+  V.list.forEach(function(p){if(p.task){try{p.task.cancel();}catch(e){}}});
+  if(V.doc){try{V.doc.destroy();}catch(e){}V.doc=null;}
+  if(V.imgUrl){URL.revokeObjectURL(V.imgUrl);V.imgUrl=null;}
+  V.pages.innerHTML='';V.list=[];
+ }
+ function baseWidth(){return Math.max(200,Math.min(V.sc.clientWidth-16,1000));}
+ function layout(){
+  var w=baseWidth()*V.zoom;V.cssW=w;
+  V.list.forEach(function(p){p.wrap.style.width=w+'px';p.wrap.style.height=(w*p.h/p.w)+'px';});
+  V.zm.textContent=Math.round(V.zoom*100)+'%';
+ }
+ function setZoom(z,force){
+  if(!V.list.length)return;
+  z=Math.max(.5,Math.min(5,z));if(!force&&Math.abs(z-V.zoom)<.001)return;
+  var sc=V.sc,cx=(sc.scrollLeft+sc.clientWidth/2)/Math.max(1,sc.scrollWidth),cy=(sc.scrollTop+sc.clientHeight/2)/Math.max(1,sc.scrollHeight);
+  V.zoom=z;layout();
+  sc.scrollLeft=cx*sc.scrollWidth-sc.clientWidth/2;sc.scrollTop=cy*sc.scrollHeight-sc.clientHeight/2;
+  clearTimeout(V.timer);V.timer=setTimeout(function(){V.list.forEach(function(p){if(p.vis)renderPage(p);});},120);
+ }
+ function updatePageNo(){
+  if(!V.list.length)return;var mid=V.sc.scrollTop+V.sc.clientHeight/3,cur=1;
+  for(var i=0;i<V.list.length;i++){if(V.list[i].wrap.offsetTop-V.pages.offsetTop<=mid)cur=i+1;else break;}
+  V.pg.textContent=V.list.length>1?('Page '+cur+' / '+V.list.length):'';
+ }
+ async function renderPage(p){
+  if(!V.doc||!p.page)return;
+  var dpr=Math.max(window.devicePixelRatio||1,2),cssW=V.cssW,key=Math.round(cssW)+'@'+dpr;
+  if(p.key===key)return;
+  p.key=key;if(p.task){try{p.task.cancel();}catch(e){}}
+  var outScale=dpr,pxW=cssW*outScale,pxH=pxW*p.h/p.w;
+  if(pxW*pxH>MAX_PIXELS)outScale*=Math.sqrt(MAX_PIXELS/(pxW*pxH));
+  var vp=p.page.getViewport({scale:(cssW/p.w)*outScale});
+  var c=document.createElement('canvas');c.width=Math.max(1,Math.floor(vp.width));c.height=Math.max(1,Math.floor(vp.height));
+  var tok=V.token;
+  try{
+   p.task=p.page.render({canvasContext:c.getContext('2d',{alpha:false}),viewport:vp,background:'#ffffff'});
+   await p.task.promise;
+   if(tok!==V.token||p.key!==key)return;
+   var old=p.wrap.querySelector('canvas');if(old)old.remove();p.wrap.appendChild(c);
+  }catch(e){if(!e||e.name!=='RenderingCancelledException'){p.key=null;console.warn('Spec page render failed',e);}}
+ }
+ function release(p){if(p.task){try{p.task.cancel();}catch(e){}}p.key=null;var c=p.wrap.querySelector('canvas');if(c){c.width=1;c.height=1;c.remove();}}
+ async function showPdf(blob,tok){
+  var lib=await loadPdfJs();
+  var doc=await lib.getDocument({data:new Uint8Array(await blob.arrayBuffer())}).promise;
+  if(tok!==V.token){try{doc.destroy();}catch(e){}return;}
+  V.doc=doc;V.list=[];V.pages.innerHTML='';
+  var first=await doc.getPage(1),v1=first.getViewport({scale:1});
+  for(var n=1;n<=doc.numPages;n++){
+   var wrap=document.createElement('div');wrap.className='pw';V.pages.appendChild(wrap);
+   V.list.push({n:n,wrap:wrap,w:v1.width,h:v1.height,page:n===1?first:null,vis:false,key:null});
+  }
+  layout();
+  V.io=new IntersectionObserver(function(es){es.forEach(function(en){
+   var p=V.list[V.wrapIndex.get(en.target)];if(!p)return;p.vis=en.isIntersecting;
+   if(en.isIntersecting){(p.page?Promise.resolve(p.page):doc.getPage(p.n)).then(function(pg){if(tok!==V.token)return;if(!p.page){p.page=pg;var v=pg.getViewport({scale:1});if(Math.abs(v.width-p.w)>1||Math.abs(v.height-p.h)>1){p.w=v.width;p.h=v.height;layout();}}renderPage(p);});}
+   else release(p);
+  });},{root:V.sc,rootMargin:'900px 0px'});
+  V.wrapIndex=new Map();V.list.forEach(function(p,i){V.wrapIndex.set(p.wrap,i);V.io.observe(p.wrap);});
+  updatePageNo();
+ }
+ async function showImage(blob,tok){
+  var url=URL.createObjectURL(blob);V.imgUrl=url;
+  var im=await new Promise(function(res,rej){var i=new Image();i.onload=function(){res(i);};i.onerror=function(){rej(new Error('Image could not be displayed.'));};i.src=url;});
+  if(tok!==V.token)return;
+  V.pages.innerHTML='';var wrap=document.createElement('div');wrap.className='pw';im.style.cssText='';wrap.appendChild(im);V.pages.appendChild(wrap);
+  V.list=[{n:1,wrap:wrap,w:im.naturalWidth||im.width,h:im.naturalHeight||im.height,vis:true}];layout();updatePageNo();
+ }
+ function showFallback(blob){
+  V.list=[];V.pages.innerHTML='';V.pages.style.width='100%';
+  var fr=document.createElement('iframe');fr.className='fall';fr.src=URL.createObjectURL(blob);fr.style.height='calc(100vh - 70px)';V.pages.appendChild(fr);
+ }
+ function download(){
+  if(!V.blob)return;var a=document.createElement('a');a.href=URL.createObjectURL(V.blob);a.download=(V.file&&V.file.name)||'spec';document.body.appendChild(a);a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1500);
+ }
+ function printIt(){
+  if(!V.blob)return;var url=URL.createObjectURL(V.blob);
+  try{
+   var fr=document.createElement('iframe');fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';fr.src=url;
+   fr.onload=function(){try{fr.contentWindow.focus();fr.contentWindow.print();}catch(e){window.open(url,'_blank');}setTimeout(function(){fr.remove();},60000);};
+   document.body.appendChild(fr);
+  }catch(e){window.open(url,'_blank');}
+ }
+ async function viewSpec(f){
+  build();var tok=++V.token;
+  V.file=f;V.blob=null;V.zoom=1;V.list=[];V.pages.innerHTML='';V.pages.style.width='';
+  V.ttl.textContent=f.name||'Spec file';V.pg.textContent='';V.zm.textContent='100%';
+  V.prevOverflow=document.body.style.overflow;document.body.style.overflow='hidden';
+  V.root.classList.add('open');
+  status('<div><i class="fa-solid fa-spinner fa-spin"></i> Loading spec…</div>');
+  try{
+   var blob=await getSpecBlob(f,function(p){if(tok===V.token)status('<div><i class="fa-solid fa-spinner fa-spin"></i> Loading spec… '+Math.round(p*100)+'%</div>');});
+   if(tok!==V.token)return;
+   V.blob=blob;
+   var pdf=/pdf/i.test(f.type||blob.type||'')||/\.pdf$/i.test(f.name||'');
+   if(pdf){
+    try{await showPdf(blob,tok);}
+    catch(e){if(tok!==V.token)return;console.warn('pdf.js unavailable, using the browser viewer',e);showFallback(blob);}
+   }else await showImage(blob,tok);
+   if(tok===V.token)status('');
+  }catch(err){
+   if(tok!==V.token)return;
+   status('<div style="color:#fca5a5;max-width:420px">'+esc(err&&err.message||String(err))+'</div><button type="button" class="btn" id="kour-sv-retry"><i class="fa-solid fa-rotate"></i> Try again</button>');
+   var rb=document.getElementById('kour-sv-retry');if(rb)rb.onclick=function(){viewSpec(f);};
+  }
+ }
+ window.kourOpenSpecViewer=viewSpec;
  window.kourSampleSpecChips=function(smp){
   var revs=Array.isArray(smp&&smp.revisions)?smp.revisions:[];
   var rows=[];revs.forEach(function(r,ri){(Array.isArray(r.specFiles)?r.specFiles:[]).forEach(function(f,fj){rows.push({r:r,ri:ri,f:f,fj:fj});});});
