@@ -6938,6 +6938,8 @@ function testFabricInventory() {
             const reqTotal = ratio.reduce((a,b)=>a+b,0);
             const expectedQty = reqTotal || Number(ord.expectedQty) || 0;
             const imgs = Array.isArray(ord.imageDataList) ? ord.imageDataList : (ord.imageData ? [{url:ord.imageData,tag:'Order Image'}] : []);
+            const fi = ord.fabricInner || {}, hasInner = !!(fi.name || fi.color || fi.weight);
+            const fabCell = k => { const m = k==='color' ? (ord.fabricMain?.color || ord.colour || '') : (ord.fabricMain?.[k] || ''), n = fi[k] || ''; return hasInner ? `<b>Main:</b> ${escapeHtml(m)}<br><b>Inner:</b> ${escapeHtml(n)}` : escapeHtml(m); };
             const preview = document.getElementById('order-sheet-preview');
             preview.innerHTML = `
                 <div class="order-sheet-paper print-area" id="print-order-sheet">
@@ -6949,7 +6951,7 @@ function testFabricInventory() {
                     </table>
                     <table class="order-sheet-table">
                         <tr><th style="width:16%">Size</th><th style="width:10%">Ratio / Qty</th><th>Expected Date</th><th>Fabric Name</th><th>Fabric Color</th><th>Fabric Weight</th></tr>
-                        ${getOrderSizeLabels(ord).map((sz,i)=>`<tr><td>${escapeHtml(sz)}</td><td>${Number(ratio[i])||0}</td>${i===0?`<td rowspan="${getOrderSizeLabels(ord).length}">${escapeHtml(formatOrderSheetDate(ord.expectedDate || ord.deliveryDate))}</td><td rowspan="${getOrderSizeLabels(ord).length}">${escapeHtml(ord.fabricMain?.name || '')}</td><td rowspan="${getOrderSizeLabels(ord).length}">${escapeHtml(ord.fabricMain?.color || ord.colour || '')}</td><td rowspan="${getOrderSizeLabels(ord).length}">${escapeHtml(ord.fabricMain?.weight || '')}</td>`:''}</tr>`).join('')}
+                        ${getOrderSizeLabels(ord).map((sz,i)=>`<tr><td>${escapeHtml(sz)}</td><td>${Number(ratio[i])||0}</td>${i===0?`<td rowspan="${getOrderSizeLabels(ord).length}">${escapeHtml(formatOrderSheetDate(ord.expectedDate || ord.deliveryDate))}</td><td rowspan="${getOrderSizeLabels(ord).length}">${fabCell('name')}</td><td rowspan="${getOrderSizeLabels(ord).length}">${fabCell('color')}</td><td rowspan="${getOrderSizeLabels(ord).length}">${fabCell('weight')}</td>`:''}</tr>`).join('')}
                         <tr><th colspan="2">Total QTY</th><th colspan="4">${expectedQty}</th></tr>
                     </table>
                     <table class="order-sheet-table">
