@@ -10479,7 +10479,7 @@ html[data-dev=phone] .kx-hero{text-align:center;justify-content:center}html[data
 <script id="kx-js">
 (function(){
 if(window.kourX)return;
-const D={theme:'classic',auto:0,accent:'#4b1725',dens:'normal',fs:100,rad:14,motion:1,contrast:0,layout:'auto',w:{hero:1,stats:1,actions:1,radar:1,todo:1},char:'haris',ss:'classic',ssMin:3,ssChar:1,todo:[]};
+const D={theme:'classic',auto:0,accent:'#4b1725',dens:'normal',fs:100,rad:14,motion:1,contrast:0,layout:'auto',w:{wx:1,note:1,hero:1,stats:1,actions:1,radar:1,todo:1},char:'haris',clock:'digital',wxt:'sky',wu:'c',wc:{n:'Karachi',lat:24.86,lon:67.01},ss:'classic',ssMin:3,ssChar:1,todo:[]};
 let P=Object.assign({},D);
 try{const s=JSON.parse(localStorage.getItem('kx_prefs')||'{}');Object.assign(P,s);P.w=Object.assign({},D.w,s.w||{});if(!Array.isArray(P.todo))P.todo=[];}catch(e){}
 const save=()=>{try{localStorage.setItem('kx_prefs'+(window.__kSuffix||''),JSON.stringify(P));}catch(e){}};
@@ -10530,7 +10530,7 @@ function apply(){const hr=new Date().getHours(),th=(P.auto&&(hr>=19||hr<6)&&P.th
  safe(()=>window.__kChar(P.char));
  dev();render(1);}
 function syncSS(){const k=window.kourScreensaver;if(!k)return;const c=P.ss==='classic'&&P.ssMin>0;safe(()=>k.setEnabled(c));if(c)safe(()=>k.setMinutes(P.ssMin));}
-function set(k,v,nr){if(k.indexOf('w.')===0)P.w[k.slice(2)]=v;else P[k]=v;save();apply();if(k==='ss'||k==='ssMin')syncSS();if(!nr)drawP();}
+function set(k,v,nr){if(k.indexOf('w.')===0)P.w[k.slice(2)]=v;else P[k]=v;save();apply();if(k==='ss'||k==='ssMin')syncSS();if(k==='clock'||k==='wxt'||k==='wu'||k==='w.wx')safe(()=>render(1));if(!nr)drawP();}
 /* ---------- dashboard ---------- */
 let idx=0,sig='';
 const TABS=[['orders','📦','Orders'],['gate-pass','🚚','Gate Pass'],['sample','🧪','Samples'],['daily-production','🏭','Production'],['fabric-inventory','🧵','Fabric'],['packing','🎁','Packing'],['finance','💰','Finance'],['reports','📊','Reports']];
@@ -10538,10 +10538,11 @@ const go=t=>safe(()=>switchTab(t));
 function goOrder(no){go('orders');setTimeout(()=>{const i=document.querySelector('#section-orders input[type=search],#section-orders input[placeholder*="earch" i]');if(i){i.value=no;i.dispatchEvent(new Event('input',{bubbles:true}));}},250);}
 function render(force){const sec=$('section-dashboard');if(!sec)return;let day=$('kx-day');
  if(!day){day=document.createElement('div');day.id='kx-day';sec.prepend(day);
-  day.addEventListener('click',e=>{const t=e.target.closest('[data-go],[data-ord],[data-td],[data-tdel],[data-ta],[data-pf],[data-cm]');if(!t)return;const d=t.dataset;
-   if(d.go)go(d.go);else if(d.ord)goOrder(d.ord);else if(d.td!==undefined){P.todo[d.td].d=!P.todo[d.td].d;save();render(1);}else if(d.tdel!==undefined){P.todo.splice(d.tdel,1);save();render(1);}else if(d.ta!==undefined)addT();else if(d.pf)pref(1);else if(d.cm)cmd(1);});
-  day.addEventListener('keydown',e=>{if(e.key==='Enter'){if(e.target.id==='kx-ti')addT();else if(e.target.dataset.ord!==undefined)goOrder(e.target.dataset.ord);}});}
- if(!force&&day.contains(document.activeElement)&&document.activeElement.tagName==='INPUT')return;
+  day.addEventListener('click',e=>{const t=e.target.closest('[data-go],[data-ord],[data-td],[data-tdel],[data-ta],[data-pf],[data-cm],[data-nd],[data-nx],[data-na],[data-wr]');if(!t)return;const d=t.dataset;
+   if(d.go)go(d.go);else if(d.ord)goOrder(d.ord);else if(d.td!==undefined){P.todo[d.td].d=!P.todo[d.td].d;save();render(1);}else if(d.tdel!==undefined){P.todo.splice(d.tdel,1);save();render(1);}else if(d.ta!==undefined)addT();else if(d.wr)wxLoad(1);else if(d.na)addN();else if(d.nd){putN(notes().map(x=>x.id==d.nd?Object.assign(x,{d:x.d?0:1}):x));render(1);}else if(d.nx){if(confirm('Delete this note?')){putN(notes().filter(x=>x.id!=d.nx));render(1);}}else if(d.pf)pref(1);else if(d.cm)cmd(1);});
+  day.addEventListener('input',e=>{if(e.target.id==='kx-ni')draft=e.target.value;if(e.target.id==='kx-ng')dtag=e.target.value;});
+  day.addEventListener('keydown',e=>{if(e.key==='Enter'){if(e.target.id==='kx-ni')addN();else if(e.target.id==='kx-ti')addT();else if(e.target.dataset.ord!==undefined)goOrder(e.target.dataset.ord);}});}
+ if(!force&&day.contains(document.activeElement)&&/INPUT|SELECT/.test(document.activeElement.tagName))return;
  const O=(safe(()=>orders)||[]).filter(Boolean),open=O.filter(o=>!done(o)),t=iso(new Date()),w=iso(new Date(Date.now()+7*864e5));
  const sum=k=>O.reduce((n,o)=>n+(Number(safe(()=>calcSum((o.stages||{})[k])))||0),0),num=v=>Number(v).toLocaleString('en-GB');
  const req=sum('Req'),cut=sum('Cutting'),off=sum('Offline'),rej=sum('Rejacet'),pct=(a,b)=>b?Math.min(100,Math.round(a/b*100)):0;
@@ -10550,9 +10551,10 @@ function render(force){const sec=$('section-dashboard');if(!sec)return;let day=$
  const badge=o=>{if(done(o))return'<i class="kb g">Completed</i>';if(!dl(o))return'<i class="kb">No date</i>';const n=days(o);return n<0?'<i class="kb r">'+-n+'d late</i>':n===0?'<i class="kb a">Due today</i>':n<=7?'<i class="kb a">Due in '+n+'d</i>':'<i class="kb b">On track</i>';};
  const card=(title,sub,body,cls)=>'<section class="kc '+(cls||'')+'"><header><h4>'+title+'</h4><span>'+sub+'</span></header>'+body+'</section>';
  const hr=new Date().getHours(),user=window.__kUser||'',img=safe(()=>window.__kImg[CH[P.char]?P.char:'haris']);
- let h='<div class="kh"><div class="kh-l">'+(img?'<img src="'+img+'" alt="" data-pf="1">':'')+'<div><small>'+new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+' · <span id="kx-clk"></span></small><h2>Good '+(hr<12?'morning':hr<17?'afternoon':'evening')+(user?', '+esc(user):'')+'</h2><p id="kx-msg"></p></div></div>'
-  +'<div class="kh-a"><button data-cm="1">Search</button><button data-pf="1">Preferences</button><button class="p" data-go="orders">Open orders</button></div></div>';
+ let h='<div class="kh"><div class="kh-l">'+(img?'<img src="'+img+'" alt="" data-pf="1">':'')+'<div><small>'+new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+(clockKind()==='text'?' · <span id="kx-clk"></span>':'')+'</small><h2>Good '+(hr<12?'morning':hr<17?'afternoon':'evening')+(user?', '+esc(user):'')+'</h2><p id="kx-msg"></p></div></div>'
+  +clockHtml()+'<div class="kh-a"><button data-cm="1">Search</button><button data-pf="1">Preferences</button><button class="p" data-go="orders">Open orders</button></div></div>';
  if(P.w.stats)h+='<div class="kk">'+[['Open orders',open.length,O.length+' total','orders'],['Overdue',od.length,pct(od.length,open.length)+'% of open orders','orders',od.length?'r':''],['Due in 7 days',wk.length,'by expected delivery date','orders'],['Required pieces',num(req),num(cut)+' cut','daily-production'],['Completion',pct(off,req)+'%',num(off)+' pieces offline','daily-production']].map(k=>'<button class="'+(k[4]||'')+'" data-go="'+k[3]+'"><span>'+k[0]+'</span><b>'+k[1]+'</b><small>'+k[2]+'</small></button>').join('')+'</div>';
+ if(P.w.wx||P.w.note)h+='<div class="kg">'+(P.w.wx?wxCard():'')+(P.w.note?noteCard(card):'')+'</div>';
  const bar=(l,v,max,c)=>'<div class="kbar"><span>'+l+'</span><em><i style="width:'+pct(v,max)+'%;background:'+c+'"></i></em><b>'+num(v)+'</b></div>',m=Math.max(req,cut,off,1);
  const by={};open.forEach(o=>{const b=String(o.buyer||'Unassigned').trim();by[b]=(by[b]||0)+(Number(safe(()=>calcSum((o.stages||{}).Req)))||0);});
  const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,5);
@@ -10568,10 +10570,91 @@ function render(force){const sec=$('section-dashboard');if(!sec)return;let day=$
  const recent=O.slice().sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).slice(0,8);
  h+=card('Recent orders','Latest by order date','<div class="kw"><table><thead><tr><th>Order</th><th>Buyer</th><th>Item</th><th>Required</th><th>Progress</th><th>Expected</th><th>Status</th></tr></thead><tbody>'+recent.map(o=>{const r=Number(safe(()=>calcSum((o.stages||{}).Req)))||0,f=pct(Number(safe(()=>calcSum((o.stages||{}).Offline)))||0,r);return'<tr tabindex="0" data-ord="'+esc(o.orderNo)+'"><td><b>'+esc(o.orderNo)+'</b></td><td>'+esc(o.buyer||'')+'</td><td>'+esc(o.item||'')+'</td><td>'+num(r)+'</td><td><em><i style="width:'+f+'%"></i></em> '+f+'%</td><td>'+dm(dl(o))+'</td><td>'+badge(o)+'</td></tr>';}).join('')+'</tbody></table></div>');
  const key=h+JSON.stringify(P.w);if(!force&&key===sig)return;sig=key;day.className='kpro';day.innerHTML=h;say();clk();}
+/* ---------- live weather (Open-Meteo, no key) ---------- */
+const WXT=[['sky','Sky'],['glass','Glass'],['minimal','Minimal'],['night','Night'],['compact','Compact']];
+const WXN={0:'Clear sky',1:'Mainly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Rime fog',51:'Light drizzle',53:'Drizzle',55:'Heavy drizzle',56:'Freezing drizzle',57:'Freezing drizzle',61:'Light rain',63:'Rain',65:'Heavy rain',66:'Freezing rain',67:'Freezing rain',71:'Light snow',73:'Snow',75:'Heavy snow',77:'Snow grains',80:'Light showers',81:'Showers',82:'Heavy showers',85:'Snow showers',86:'Heavy snow showers',95:'Thunderstorm',96:'Thunderstorm, hail',99:'Thunderstorm, hail'};
+const WXBG={'clear1':'#38bdf8,#2563eb','clear0':'#1e1b4b,#0f172a','partly1':'#60a5fa,#64748b','partly0':'#312e81,#1e293b','cloud':'#94a3b8,#475569','fog':'#a1a1aa,#52525b','rain':'#64748b,#1e293b','snow':'#94a3b8,#64748b','storm':'#4c1d95,#1e1b4b'};
+const wxKind=c=>c<2?'clear':c===2?'partly':c===3?'cloud':c<50?'fog':c<70||(c>=80&&c<83)?'rain':c<90?'snow':'storm';
+let WX={d:null,t:0,k:'',busy:0,err:0},WS={r:[],msg:'',q:''};
+const wxKey=()=>P.wc.lat+','+P.wc.lon;
+function wxIco(k,day){const CL='M18 46h27a10 10 0 0 0 1.6-19.9A13 13 0 0 0 21.5 24 11.5 11.5 0 0 0 18 46z';
+ const sun=(x,y,r,l)=>{let g='';for(let i=0;i<8;i++)g+='<line x1="'+x+'" y1="'+(y-r-3)+'" x2="'+x+'" y2="'+(y-r-3-l)+'" transform="rotate('+i*45+' '+x+' '+y+')"/>';return '<g class="wx-spin" style="transform-origin:'+x+'px '+y+'px" stroke="#fde047" stroke-width="3" stroke-linecap="round">'+g+'</g><circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="#facc15"/>';};
+ const moon='<path d="M40 12a20 20 0 1 0 13 31A16 16 0 0 1 40 12z" fill="#fde68a"/><circle class="wx-tw" cx="52" cy="16" r="1.6" fill="#fff"/><circle class="wx-tw" cx="14" cy="14" r="1.2" fill="#fff" style="animation-delay:1s"/>';
+ const cl=(f,dy,dl)=>'<g transform="translate(0 '+(dy||0)+')"><path class="wx-dr"'+(dl?' style="animation-delay:'+dl+'s"':'')+' d="'+CL+'" fill="'+f+'"/></g>';
+ const drops=(c,w)=>[0,1,2].map(i=>'<line class="wx-fall" style="animation-delay:'+i*.35+'s" x1="'+(24+i*9)+'" y1="50" x2="'+(22+i*9)+'" y2="57" stroke="'+c+'" stroke-width="'+w+'" stroke-linecap="round"/>').join('');
+ let b;
+ if(k==='clear')b=day?sun(32,32,11,6):moon;
+ else if(k==='partly')b=(day?sun(24,24,8,5):'<path d="M30 8a14 14 0 1 0 9 22A11 11 0 0 1 30 8z" fill="#fde68a"/>')+cl('#f1f5f9',2);
+ else if(k==='cloud')b=cl('#94a3b8',-6,-3)+cl('#f1f5f9',4);
+ else if(k==='fog')b=cl('#e2e8f0',-4)+[0,1,2].map(i=>'<line class="wx-dr" style="animation-delay:'+-i+'s" x1="'+(16+i*3)+'" y1="'+(50+i*5)+'" x2="'+(46+i*3)+'" y2="'+(50+i*5)+'" stroke="#e2e8f0" stroke-width="3" stroke-linecap="round"/>').join('');
+ else if(k==='rain')b=cl('#cbd5e1',-4)+drops('#38bdf8',3);
+ else if(k==='snow')b=cl('#e2e8f0',-4)+[0,1,2].map(i=>'<circle class="wx-fall" style="animation-delay:'+i*.5+'s" cx="'+(24+i*9)+'" cy="52" r="2.4" fill="#fff"/>').join('');
+ else b=cl('#94a3b8',-6)+'<polygon class="wx-flash" points="35,36 26,51 33,51 29,62 41,45 34,45 38,36" fill="#fde047"/>';
+ return '<svg viewBox="0 0 64 64" aria-hidden="true">'+b+'</svg>';}
+async function wxLoad(force){const c=P.wc,k=wxKey();if(WX.busy)return;
+ if(WX.k!==k){const h=safe(()=>JSON.parse(localStorage.getItem('kx_wx')||'null'));if(h&&h.k===k&&h.d){WX.d=h.d;WX.t=h.t;WX.k=k;}else{WX.d=null;WX.k=k;}}
+ if(!force&&WX.d&&Date.now()-WX.t<9e5)return;
+ WX.busy=1;WX.err=0;const ac=new AbortController(),to=setTimeout(()=>ac.abort(),12000);
+ try{const r=await fetch('https://api.open-meteo.com/v1/forecast?latitude='+c.lat+'&longitude='+c.lon+'&current=temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&forecast_days=5',{signal:ac.signal});
+  if(!r.ok)throw 0;const j=await r.json();if(!j.current||!j.daily||!j.daily.time)throw 0;
+  if(k!==wxKey())return;WX.d=j;WX.t=Date.now();try{localStorage.setItem('kx_wx',JSON.stringify({k,t:WX.t,d:j}));}catch(e){}}
+ catch(e){WX.err=1;}
+ finally{clearTimeout(to);WX.busy=0;safe(()=>render(0));}}
+function wxCard(){const d=WX.d,t=P.wxt,f=P.wu==='f';
+ const hd=(sub)=>'<header class="wx-h"><div><h4>📍 '+esc(P.wc.n)+'</h4><span>'+sub+'</span></div><button data-wr="1" aria-label="Refresh weather">↻</button></header>';
+ if(!d)return '<section class="kc wx wx-'+t+'" style="--wbg:linear-gradient(160deg,#38bdf8,#2563eb)">'+hd('Weather')+'<p class="ke" style="color:inherit">'+(WX.err?'Weather is unavailable. Check the internet connection, then press ↻.':'Loading weather…')+'</p></section>';
+ const c=d.current,D0=d.daily,kind=wxKind(c.weather_code),day=c.is_day?1:0,T=x=>Math.round(f?x*9/5+32:x)+'°',
+  bg=(WXBG[kind+(kind==='clear'||kind==='partly'?day:'')]||WXBG.cloud).split(','),
+  t12=x=>{const a=String(x||'').slice(11).split(':'),h=+a[0];return isNaN(h)?'–':(h%12||12)+':'+a[1]+(h<12?' am':' pm');},
+  up=new Date(WX.t).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+ const st=[['Feels like',T(c.apparent_temperature)],['Humidity',Math.round(c.relative_humidity_2m)+'%'],['Wind',Math.round(c.wind_speed_10m*(f?.621:1))+(f?' mph':' km/h')],['Rain chance',(D0.precipitation_probability_max[0]??0)+'%'],['Sunrise',t12(D0.sunrise[0])],['Sunset',t12(D0.sunset[0])]];
+ const fc=D0.time.map((x,i)=>'<div><span>'+(i?new Date(x+'T12:00').toLocaleDateString('en-GB',{weekday:'short'}):'Today')+'</span>'+wxIco(wxKind(D0.weather_code[i]),1)+'<b>'+T(D0.temperature_2m_max[i])+'</b><span>'+T(D0.temperature_2m_min[i])+'</span></div>').join('');
+ return '<section class="kc wx wx-'+t+'" style="--wbg:linear-gradient(160deg,'+bg[0]+','+bg[1]+')">'+hd((WX.err?'Offline · last update ':'Updated ')+up)
+  +'<div class="wx-main"><div class="wx-ico">'+wxIco(kind,day)+'</div><div><div class="wx-t">'+T(c.temperature_2m)+'<small>'+(f?'F':'C')+'</small></div><div class="wx-c">'+(WXN[c.weather_code]||'Weather')+'</div><div class="wx-r">High '+T(D0.temperature_2m_max[0])+' · Low '+T(D0.temperature_2m_min[0])+'</div></div></div>'
+  +(t==='compact'?'':'<div class="wx-s">'+st.slice(0,t==='minimal'?3:6).map(x=>'<div><span>'+x[0]+'</span><b>'+x[1]+'</b></div>').join('')+'</div>')+'<div class="wx-f">'+fc+'</div></section>';}
+function wxPrev(t){const k=WX.d?wxKind(WX.d.current.weather_code):'clear',dy=WX.d?WX.d.current.is_day:1,tmp=WX.d?Math.round(P.wu==='f'?WX.d.current.temperature_2m*9/5+32:WX.d.current.temperature_2m):28;
+ const st={sky:'background:linear-gradient(160deg,#38bdf8,#2563eb);color:#fff',glass:'background:linear-gradient(135deg,'+P.accent+'55,#ffffff33);border:1px solid #94a3b855',minimal:'background:#fff;color:#0f172a;border:1px solid #e5e7eb',night:'background:#0b1020;color:#e0f2fe',compact:'background:#f1f5f9;color:#0f172a;border:1px solid #e5e7eb'}[t];
+ return '<div class="ic" style="width:86px;height:58px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:2px;font:800 17px Manrope,sans-serif;'+st+'"><span style="width:'+(t==='compact'||t==='minimal'?30:38)+'px;height:'+(t==='compact'||t==='minimal'?30:38)+'px;display:block" class="wx wxp">'+wxIco(dy?k:k,dy)+'</span>'+tmp+'°</div>';}
+function wxPanel(){const f=P.wu==='f';
+ return '<h5>Weather theme</h5><div class="kx-grid">'+WXT.map(x=>'<button class="kx-opt'+(P.wxt===x[0]?' on':'')+'" data-k="wxt" data-v="'+x[0]+'">'+wxPrev(x[0])+'<b>'+x[1]+'</b></button>').join('')+'</div>'
+ +tog('w.wx','Show weather on the dashboard',P.w.wx)+'<h5>Units</h5>'+seg('wu',[['c','°C · km/h'],['f','°F · mph']],P.wu)
+ +'<h5>City</h5><p class="kx-mut" style="font-size:12px;margin:0 0 8px">Showing: <b>'+esc(P.wc.n)+'</b></p><div class="ka"><input id="kx-wq" placeholder="Search a city" value="'+esc(WS.q)+'" style="flex:1;min-width:0;padding:9px 10px;border-radius:10px;border:1px solid #cbd5e1;font:600 13px Manrope,sans-serif;background:transparent;color:inherit"><button class="kx-btn" data-a="wq" style="margin:0">Search</button></div>'
+ +(WS.r.length?'<div style="display:grid;gap:6px;margin-top:8px">'+WS.r.map((x,i)=>'<button class="kx-btn" data-a="wpick" data-i="'+i+'" style="margin:0;text-align:left">'+esc(x.n)+' <small>'+esc(x.a)+'</small></button>').join('')+'</div>':'')
+ +(WS.msg?'<p class="kx-mut" style="font-size:12px;margin:8px 0">'+esc(WS.msg)+'</p>':'')+'<button class="kx-btn" data-a="wloc" style="margin-top:8px">📍 Use my location</button><p class="kx-mut" style="font-size:11px;margin-top:10px">Live data from Open-Meteo, refreshed every 15 minutes. Each user keeps their own city and theme.</p>';}
+async function wxSearch(){const i=$('kx-wq'),q=(i?i.value:WS.q).trim();if(q.length<2)return;WS.q=q;WS.msg='Searching…';WS.r=[];drawP();
+ try{const r=await fetch('https://geocoding-api.open-meteo.com/v1/search?count=5&language=en&name='+encodeURIComponent(q));if(!r.ok)throw 0;const j=await r.json();WS.r=(j.results||[]).map(x=>({n:x.name,a:[x.admin1,x.country].filter(Boolean).join(', '),lat:x.latitude,lon:x.longitude}));WS.msg=WS.r.length?'':'No city found. Try another spelling.';}
+ catch(e){WS.msg='Search failed. Check the internet connection.';}drawP();}
+function wxPick(i){const r=WS.r[i];if(!r)return;P.wc={n:r.n,lat:+r.lat,lon:+r.lon};save();WS.r=[];WS.msg='';WS.q='';WX.d=null;WX.k='';wxLoad(1);safe(()=>render(1));drawP();}
+function wxLocate(){if(!navigator.geolocation){WS.msg='This device cannot share its location.';drawP();return;}WS.msg='Finding your location…';drawP();
+ navigator.geolocation.getCurrentPosition(p=>{P.wc={n:'My location',lat:+p.coords.latitude.toFixed(3),lon:+p.coords.longitude.toFixed(3)};save();WS.r=[];WS.msg='';WX.d=null;WX.k='';wxLoad(1);safe(()=>render(1));drawP();},()=>{WS.msg='Location permission was denied. Search for a city instead.';drawP();},{timeout:10000});}
+/* ---------- quick notes: one private list per user ---------- */
+const TAG={boss:['Boss task','#b91c1c'],imp:['Important','#b45309'],note:['Note','#475569']};
+let draft='',dtag='boss';
+const nKey=()=>'kx_notes'+(window.__kSuffix||'');
+const notes=()=>{const a=safe(()=>JSON.parse(localStorage.getItem(nKey())||'[]'));return Array.isArray(a)?a:[];};
+const putN=a=>{try{localStorage.setItem(nKey(),JSON.stringify(a));return true;}catch(e){safe(()=>showAlert('The note could not be saved. Browser storage is full or blocked.'));return false;}};
+function noteCard(card){const a=notes(),rank={boss:0,imp:1,note:2};a.sort((x,y)=>(x.d-y.d)||(rank[x.g]-rank[y.g])||(y.id-x.id));
+ const rows=a.map(x=>{const g=TAG[x.g]||TAG.note;return '<div class="kt'+(x.d?' d':'')+'"><button data-nd="'+x.id+'" aria-label="Mark done">'+(x.d?'✓':'')+'</button><span style="white-space:pre-wrap;overflow-wrap:anywhere"><b style="color:'+g[1]+'">'+g[0]+'</b> '+esc(x.t)+'<small style="display:block;opacity:.6">'+new Date(x.id).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+'</small></span><button data-nx="'+x.id+'" aria-label="Delete note">×</button></div>';}).join('');
+ return card('Quick notes',a.filter(x=>!x.d).length+' open','<div class="ka kn"><select id="kx-ng" aria-label="Note type">'+Object.keys(TAG).map(k=>'<option value="'+k+'"'+(k===dtag?' selected':'')+'>'+TAG[k][0]+'</option>').join('')+'</select><input id="kx-ni" placeholder="Write a note" value="'+esc(draft)+'"><button data-na="1">Save</button></div>'+(rows||'<p class="ke">No notes yet.</p>'));}
+function addN(){const i=$('kx-ni');if(!i||!i.value.trim())return;const a=notes();a.push({id:Date.now(),t:i.value.trim(),g:dtag,d:0});if(!putN(a))return;draft='';render(1);const n=$('kx-ni');if(n)n.focus();}
 function addT(){const i=$('kx-ti');if(!i||!i.value.trim())return;P.todo.push({t:i.value.trim(),d:0});save();render(1);const n=$('kx-ti');if(n)n.focus();}
 function say(){const m=$('kx-msg');if(!m)return;const a=msgs();m.textContent=a[idx%a.length];}
-function clk(){const e=$('kx-clk');if(e)e.textContent=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});}
-setInterval(()=>{clk();render(0);},5000);setInterval(()=>{if(!document.hidden){idx++;say();}},14000);setInterval(apply,600000);
+const CLK=[['digital','Simple'],['analog','Gold night'],['ivory','Ivory'],['roman','Roman'],['minimal','Minimal'],['neon','Neon'],['led','LED'],['flip','Flip cards']];
+/* face, rim, ticks, hands, second hand */
+const FACE={analog:['#0b1220','#c99a3f','#e9d5a8','#fff','#c99a3f'],ivory:['#fbf6e9','#4b1725','#4b1725','#2a1a12','#c0392b'],roman:['#f4f1ea','#1f2937','#1f2937','#111827','#9f1239'],minimal:['#fff','#d1d5db','#9ca3af','#111827','#ea580c'],neon:['#05010f','#22d3ee','#f0abfc','#67e8f9','#f472b6']};
+const clockKind=()=>FACE[P.clock]?'face':P.clock==='led'||P.clock==='flip'?'big':'text';
+function faceSvg(id,live){const c=FACE[id];let t='';for(let i=0;i<12;i++){const a=i*30,q=i%3===0;
+  if(id==='roman'){const r=a*Math.PI/180;t+='<text x="'+(50+36*Math.sin(r))+'" y="'+(53.2-36*Math.cos(r))+'" text-anchor="middle" font-family="Georgia,serif" font-size="9" fill="'+c[2]+'">'+['XII','I','II','III','IV','V','VI','VII','VIII','IX','X','XI'][i]+'</text>';}
+  else if(id!=='minimal'||q)t+='<line x1="50" y1="6" x2="50" y2="'+(q?13:10)+'" transform="rotate('+a+' 50 50)" stroke="'+c[2]+'" stroke-width="'+(q?2.4:1.4)+'" stroke-linecap="round"/>';}
+ const hand=(k,y1,y2,col,w,deg)=>'<line'+(live?' id="kx-h'+k+'"':'')+' x1="50" y1="'+y1+'" x2="50" y2="'+y2+'" stroke="'+col+'" stroke-width="'+w+'" stroke-linecap="round" transform="rotate('+deg+' 50 50)"/>';
+ return '<svg'+(live?' id="kx-ana" role="img" aria-label="Analog clock"':' aria-hidden="true" style="width:56px;height:56px"')+' viewBox="0 0 100 100"><circle cx="50" cy="50" r="47" fill="'+c[0]+'" stroke="'+c[1]+'" stroke-width="3"/>'+t
+  +hand('h',50,29,c[3],3.6,305)+hand('m',50,20,c[3],2.4,60)+hand('s',56,16,c[4],1.2,180)+'<circle cx="50" cy="50" r="3.2" fill="'+c[4]+'"/></svg>';}
+function clockHtml(){const k=clockKind();return k==='face'?'<div class="kh-c">'+faceSvg(P.clock,true)+'</div>':k==='big'?'<div class="kh-c"><div id="kx-big" class="kx-'+P.clock+'" role="timer"></div></div>':'';}
+function clockPicker(){return '<div class="kx-grid">'+CLK.map(x=>'<button class="kx-opt'+(P.clock===x[0]?' on':'')+'" data-k="clock" data-v="'+x[0]+'"><div class="ic" style="width:64px;height:60px;display:flex;align-items:center;justify-content:center">'+(FACE[x[0]]?faceSvg(x[0]):x[0]==='led'?'<span class="kx-led" style="font-size:16px;padding:6px">10:10</span>':x[0]==='flip'?'<span class="kx-flip" style="font-size:16px"><b>10</b><b>10</b></span>':'<span style="font-weight:800">10:10</span>')+'</div><b>'+x[1]+'</b></button>').join('')+'</div>';}
+function clk(){const n=new Date(),e=$('kx-clk');if(e)e.textContent=n.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+ const b=$('kx-big');if(b){const z=x=>String(x).padStart(2,'0'),hh=z(n.getHours()%12||12),mm=z(n.getMinutes()),ap=n.getHours()<12?'AM':'PM';b.innerHTML=P.clock==='flip'?'<b>'+hh+'</b><b>'+mm+'</b><small>'+ap+'</small>':hh+':'+mm+':'+z(n.getSeconds())+'<small>'+ap+'</small>';}
+ if($('kx-ana')){const s=n.getSeconds(),m=n.getMinutes()+s/60,h=(n.getHours()%12)+m/60,r=(id,a)=>{const x=$(id);if(x)x.setAttribute('transform','rotate('+a+' 50 50)');};r('kx-hh',h*30);r('kx-hm',m*6);r('kx-hs',s*6);}}
+setInterval(clk,1000);setInterval(()=>render(0),5000);setInterval(()=>{if(!document.hidden){idx++;say();}},14000);setInterval(apply,600000);
 /* ---------- preferences ---------- */
 const TH=[['classic','Classic','linear-gradient(135deg,#f8fafc,#cbd5e1)'],['aero','Win Glass','linear-gradient(160deg,#0b1a2e,#3d7fc4 65%,#e8f4ff)'],['glass','Glass','linear-gradient(135deg,#c7d2fe,#fbcfe8,#a5f3fc)'],['dark','Dark','#1e293b'],['midnight','Midnight','#000'],['ocean','Ocean','linear-gradient(135deg,#bae6fd,#0ea5e9)'],['rose','Rose','linear-gradient(135deg,#fecdd3,#fb7185)'],['forest','Forest','linear-gradient(135deg,#bbf7d0,#16a34a)'],['sand','Sand','linear-gradient(135deg,#fde68a,#f59e0b)']];
 const SSL=[['party','🎉','Character party','Everyone dances together'],['classic','🧵','Haris classic','Original stitching show'],['clock','🕒','Digital clock','Big clock on aurora'],['aurora','🌌','Aurora','Soft flowing lights'],['bubbles','🫧','Bubbles','Floating bubbles'],['stars','✨','Starfield','Fly through stars'],['thread','🧶','Thread rain','Falling coloured threads'],['ticker','📦','Order ticker','Clock + upcoming deliveries']];
@@ -10583,8 +10666,9 @@ const PT={
 look:()=>'<h5>Theme</h5><div class="kx-grid">'+TH.map(t=>'<button class="kx-opt'+(P.theme===t[0]?' on':'')+'" data-k="theme" data-v="'+t[0]+'"><div class="sw" style="background:'+t[2]+'"></div>'+t[1]+'</button>').join('')+'</div>'+tog('auto','🌙 Auto night mode (7 pm – 6 am)',P.auto)+
  '<h5>Accent colour</h5><div class="kx-sws">'+['#4b1725','#4f46e5','#0ea5e9','#10b981','#f59e0b','#ec4899','#7c3aed','#ef4444'].map(c=>'<button data-k="accent" data-v="'+c+'" class="'+(P.accent===c?'on':'')+'" style="background:'+c+'"></button>').join('')+'<input type="color" data-col="1" value="'+P.accent+'" title="Custom colour"></div>'+
  '<h5>Density</h5>'+seg('dens',[['compact','Compact'],['normal','Normal'],['roomy','Roomy']],P.dens)+'<h5>Size & shape</h5>'+rng('fs','Text size',85,130,5,P.fs,'%')+rng('rad','Corner roundness',0,28,2,P.rad,'px')+'<h5>Comfort</h5>'+tog('motion','Animations',P.motion)+tog('contrast','High contrast text',P.contrast),
-dash:()=>'<h5>Dashboard widgets</h5>'+tog('w.stats','Live stats (open / overdue / due today)',P.w.stats)+tog('w.actions','Quick actions',P.w.actions)+tog('w.radar','Delivery radar',P.w.radar)+tog('w.todo','My to-do list',P.w.todo)+
+dash:()=>'<h5>Clock theme</h5>'+clockPicker()+'<h5>Dashboard widgets</h5>'+tog('w.stats','Live stats (open / overdue / due today)',P.w.stats)+tog('w.actions','Quick actions',P.w.actions)+tog('w.radar','Delivery radar',P.w.radar)+tog('w.todo','My to-do list',P.w.todo)+tog('w.wx','Weather',P.w.wx)+tog('w.note','Quick notes',P.w.note)+
  '<h5>Device layout</h5>'+seg('layout',[['auto','Auto'],['desktop','PC'],['tablet','Tablet'],['phone','Mobile']],P.layout)+'<p class="kx-mut" style="font-size:11px;margin:8px 0">Auto adapts to your screen: PC / laptop get compact tables, tablets and phones get larger touch targets and a single-column dashboard. Detected now: <b>'+H.dataset.dev+(H.dataset.touch==='1'?' · touch':'')+'</b></p>',
+wx:()=>wxPanel(),
 pal:()=>'<h5>Choose your companion</h5><div class="kx-grid">'+Object.keys(CH).map(k=>'<button class="kx-opt'+(P.char===k?' on':'')+'" data-k="char" data-v="'+k+'"><div class="ic" style="width:58px;height:58px">'+av(k)+'</div><b>'+CH[k].n+'</b><small>'+CH[k].role+'<br>'+CH[k].bio+'</small></button>').join('')+'</div><p class="kx-mut" style="font-size:11px;margin-top:10px">Each companion has its own personality and gives tips based on your live orders. Tap their picture on the dashboard for another message.</p>',
 ss:()=>'<h5>Screensaver style</h5><div class="kx-grid">'+SSL.map(s=>'<button class="kx-opt'+(P.ss===s[0]?' on':'')+'" data-k="ss" data-v="'+s[0]+'"><div class="ic">'+s[1]+'</div><b>'+s[2]+'</b><small>'+s[3]+'</small></button>').join('')+'</div><h5>Start after</h5>'+seg('ssMin',[[0,'Off'],[1,'1 min'],[2,'2 min'],[3,'3 min'],[5,'5 min'],[10,'10 min']],P.ssMin)+tog('ssChar','Show companion on screensaver',P.ssChar)+'<button class="kx-btn" data-a="prev" style="margin-top:12px">▶ Preview now</button>',
 more:()=>'<h5>Your settings</h5><button class="kx-btn" data-a="copy">Copy settings</button><button class="kx-btn g" data-a="imp">Apply pasted settings</button><button class="kx-btn g" data-a="reset">Reset everything</button><textarea id="kx-imp" placeholder="Paste settings JSON here to move your look to another device"></textarea><h5>Shortcuts</h5><p style="font-size:12px;line-height:1.7"><b>Ctrl / ⌘ + K</b> — quick search (orders, buyers, pages)<br><b>Esc</b> — close panels</p><p class="kx-mut" style="font-size:11px">Preferences are saved on this device/browser only.</p>'};
@@ -10592,13 +10676,15 @@ function pref(open){let p=$('kx-pref');if(!p){p=document.createElement('div');p.
   const s=document.createElement('div');s.id='kx-scrim';document.body.appendChild(s);s.onclick=()=>pref(0);
   p.addEventListener('click',e=>{const b=e.target.closest('[data-k],[data-t],[data-a],[data-x]');if(!b)return;const d=b.dataset;
    if(d.a==='kd2'){pref(0);safe(()=>window.kd2.open());}else if(d.x)pref(0);else if(d.t){tab=d.t;drawP();}else if(d.k==='char'){if(d.v!==P.char){pref(0);safe(()=>window.__kSwitch(d.v,()=>set('char',d.v)));}}else if(d.k)set(d.k,d.k==='ssMin'?Number(d.v):d.v);else if(d.a==='prev'){pref(0);setTimeout(()=>ssStart(P.ss),300);}
+   else if(d.a==='wq')wxSearch();else if(d.a==='wloc')wxLocate();else if(d.a==='wpick')wxPick(d.i);
    else if(d.a==='copy'){const j=JSON.stringify(P);safe(()=>navigator.clipboard.writeText(j));b.textContent='Copied ✓';}
    else if(d.a==='imp'){try{const o=JSON.parse($('kx-imp').value);Object.keys(D).forEach(k=>{if(k in o)P[k]=o[k];});P.w=Object.assign({},D.w,o.w||{});save();apply();syncSS();drawP();}catch(x){b.textContent='Invalid settings';}}
    else if(d.a==='reset'){P=JSON.parse(JSON.stringify(D));save();apply();syncSS();drawP();}});
+  p.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='kx-wq')wxSearch();});
   p.addEventListener('change',e=>{const c=e.target.dataset.c;if(c)set(c,e.target.checked?1:0);});
   p.addEventListener('input',e=>{const t=e.target,r=t.dataset.r;if(r){set(r,Number(t.value),1);const l=$('kx-v-'+r);if(l)l.textContent=t.value+t.dataset.u;}else if(t.dataset.col)set('accent',t.value,1);});}
  p.classList.toggle('on',!!open);$('kx-scrim').classList.toggle('on',!!open);if(open)drawP();}
-function drawP(){const p=$('kx-pref');if(!p)return;const T=[['look','🎨 Look'],['dash','🧩 Dashboard'],['pal','🙂 Companion'],['ss','🌙 Screensaver'],['more','⚙ More']];
+function drawP(){const p=$('kx-pref');if(!p)return;const T=[['look','🎨 Look'],['dash','🧩 Dashboard'],['wx','☁ Weather'],['pal','🙂 Companion'],['ss','🌙 Screensaver'],['more','⚙ More']];
  p.querySelector('.kx-tabs').innerHTML=T.map(t=>'<button data-t="'+t[0]+'" class="'+(tab===t[0]?'on':'')+'">'+t[1]+'</button>').join('');const b=$('kx-body'),y=b.scrollTop;b.innerHTML=PT[tab]();b.scrollTop=y;}
 /* ---------- quick search ---------- */
 let ci=0,cit=[];
@@ -10750,13 +10836,14 @@ window.__kSwitch=async(id,commit)=>{const n=window.__kSet(id);if(!n||switching||
  }else await go(st,[{opacity:1},{opacity:0}],400);
  st.remove();switching=false;safe(()=>window.__kMood('dance',(PL[id]||PL.haris)[0],3600));};
 /* separate settings for each user account */
-function useUser(u){const id=String((u&&(u.username||u.name))||'').trim().toLowerCase();if(!id)return;window.__kUser=u.name||u.username;safe(()=>localStorage.setItem('kour_last_user',id));
- window.__kSuffix=':'+id;load();safe(()=>window.kd2.reload());apply();syncSS();}
+function useUser(u){draft='';const id=String((u&&(u.username||u.name))||'').trim().toLowerCase();if(!id)return;window.__kUser=u.name||u.username;safe(()=>localStorage.setItem('kour_last_user',id));
+ window.__kSuffix=':'+id;load();safe(()=>window.kd2.reload());apply();syncSS();safe(()=>wxLoad(0));}
 function load(){let s={};try{s=JSON.parse(localStorage.getItem('kx_prefs'+(window.__kSuffix||''))||localStorage.getItem('kx_prefs')||'{}');}catch(e){}
- P=Object.assign({},D,s);P.w=Object.assign({},D.w,s.w||{});P.todo=Array.isArray(s.todo)?s.todo:[];if(!CH[P.char])P.char='haris';}
+ P=Object.assign({},D,s);P.w=Object.assign({},D.w,s.w||{});P.todo=Array.isArray(s.todo)?s.todo:[];if(!CH[P.char])P.char='haris';if(!P.wc||typeof P.wc.lat!=='number'||typeof P.wc.lon!=='number')P.wc=D.wc;if(!WXT.some(x=>x[0]===P.wxt))P.wxt='sky';if(P.wu!=='f')P.wu='c';}
 addEventListener('kour-user',e=>useUser(e.detail));
 {const last=safe(()=>localStorage.getItem('kour_last_user'));if(window.kourCurrentUser)useUser(window.kourCurrentUser);else if(last){window.__kSuffix=':'+last;load();apply();}}
 window.__kChar(P.char);safe(()=>window.__kHello());
+safe(()=>wxLoad(0));setInterval(()=>{if(!document.hidden&&P.w.wx)wxLoad(0);},60000);
 
 window.kourX={prefs:()=>Object.assign({},P),open:pref,search:cmd,screensaver:ssStart};
 })();
@@ -10867,7 +10954,18 @@ html:is([data-kt=dark],[data-kt=midnight],[data-kt=aero]) #kx-day.kpro{--s:#1520
 .kpro button{font:inherit;color:inherit;cursor:pointer}.kpro h2,.kpro h4,.kpro p{margin:0;color:inherit}
 .kh{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center;padding:20px 24px;border-radius:18px;background:linear-gradient(120deg,#0b1220,#1b2a47);color:#fff;border-bottom:3px solid #c99a3f}
 .kh-l{display:flex;gap:16px;align-items:center;min-width:0}.kh img{width:72px;height:92px;object-fit:contain;cursor:pointer}.kh small{color:#aab8d0;font-weight:600}.kh h2{font-size:26px;font-weight:800;letter-spacing:-.02em}.kh p{color:#e9d5a8;font-size:13px}
-.kh-a{display:flex;gap:8px;flex-wrap:wrap}.kpro .kh-a button{color:#fff;background:#ffffff12;border:1px solid #ffffff30;border-radius:10px;padding:9px 16px;font-weight:700;font-size:13px}.kpro .kh-a .p{background:#c99a3f;border-color:#c99a3f;color:#141007}
+.wx{position:relative;overflow:hidden}.kc.wx{padding:16px 18px}.kpro .kc.wx-sky,.kpro .kc.wx-night{border:0!important;color:#fff}.kpro .kc.wx-sky{background:var(--wbg);background-size:170% 170%;animation:wxbg 22s ease-in-out infinite}.kpro .kc.wx-night{background:radial-gradient(120% 90% at 85% 0,#1d4ed855,transparent 60%),#0b1020;color:#e0f2fe}.kpro .kc.wx-glass{background:linear-gradient(135deg,color-mix(in srgb,var(--kx-a,#4b1725) 20%,var(--s)),var(--s))}
+.wx-h{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px}.wx-h h4{margin:0;font-size:14px;font-weight:800}.wx-h span{display:block;font-size:11px;opacity:.7}.wx-h button{border:0;background:color-mix(in srgb,currentColor 14%,transparent);color:inherit;width:30px;height:30px;border-radius:50%;font-size:15px;cursor:pointer}
+.wx-main{display:flex;align-items:center;gap:14px}.wx-ico svg{width:84px;height:84px;display:block;filter:drop-shadow(0 4px 8px #0003)}.wx-t{font:800 46px/1 'Bricolage Grotesque','Manrope',sans-serif}.wx-t small{font-size:18px;font-weight:700;opacity:.75;margin-left:2px;vertical-align:top}.wx-c{font-weight:700;font-size:14px;margin-top:4px}.wx-r{font-size:12px;opacity:.75}
+.wx-s{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:6px;margin-top:12px}.wx-s div{background:color-mix(in srgb,currentColor 10%,transparent);border-radius:10px;padding:7px 9px}.wx-s span{font-size:11px;opacity:.7}.wx-s b{display:block;font-size:14px}
+.wx-f{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:10px;text-align:center;font-size:11px}.wx-f div{padding:6px 2px;border-radius:10px;background:color-mix(in srgb,currentColor 8%,transparent)}.wx-f svg{width:30px;height:30px;display:block;margin:2px auto;filter:none}.wx-f b{display:block;font-size:12px}.wx-f span{opacity:.75}
+.wx-minimal .wx-ico svg,.wx-compact .wx-ico svg{width:56px;height:56px;filter:none}.wx-minimal .wx-t,.wx-compact .wx-t{font-size:34px}.wxp svg{width:100%;height:100%;display:block}
+.kpro .kc.wx{text-align:left}.kpro .kc.wx .wx-f{text-align:center}
+.wx-spin{animation:wxspin 24s linear infinite}.wx-dr{animation:wxdrift 6s ease-in-out infinite alternate}.wx-fall{animation:wxfall 1.1s linear infinite}.wx-flash{animation:wxflash 3s steps(1) infinite}.wx-tw{animation:wxtw 3s ease-in-out infinite}
+@keyframes wxspin{to{transform:rotate(360deg)}}@keyframes wxdrift{from{transform:translateX(-2px)}to{transform:translateX(3px)}}@keyframes wxfall{0%{transform:translateY(-3px);opacity:0}30%{opacity:1}100%{transform:translateY(6px);opacity:0}}@keyframes wxflash{0%,86%,92%{opacity:1}89%,95%{opacity:.15}}@keyframes wxtw{50%{opacity:.2}}@keyframes wxbg{50%{background-position:100% 100%}}
+.wx-glass svg,.wx-minimal svg,.wx-compact svg,.wx-minimal .wx-ico svg,.wx-compact .wx-ico svg{filter:drop-shadow(0 0 1px #64748b) drop-shadow(0 1px 2px #0003)}
+html[data-km="0"] .wx *,html[data-km="0"] .wx{animation:none!important}@media(prefers-reduced-motion:reduce){.wx,.wx *{animation:none!important}}
+.kn{flex-wrap:wrap;margin-bottom:8px}.kn select,.kn input{border:1px solid var(--kl,#cbd5e1);border-radius:10px;padding:8px 10px;font:600 13px 'Manrope',sans-serif;background:#fff;color:#0f172a}.kn input{flex:1;min-width:140px}.kh-c{display:flex;align-items:center;justify-content:center;flex:0 0 auto}.kh-c svg{width:92px;height:92px;filter:drop-shadow(0 2px 6px #0006)}.kx-led{font:700 26px/1 ui-monospace,Consolas,monospace;color:#4ade80;background:#03150a;border:1px solid #166534;border-radius:10px;padding:14px 12px;text-shadow:0 0 8px #22c55e;white-space:nowrap}.kx-led small{font-size:.45em;margin-left:6px}.kx-flip{display:flex;gap:4px;align-items:flex-end;font:800 34px/1 system-ui,sans-serif}.kx-flip b{color:#f9fafb;background:linear-gradient(#374151 49%,#030712 50%,#1f2937 52%);border-radius:8px;padding:10px 8px}.kx-flip small{font-size:11px;font-weight:700}.kh-a{display:flex;gap:8px;flex-wrap:wrap}.kpro .kh-a button{color:#fff;background:#ffffff12;border:1px solid #ffffff30;border-radius:10px;padding:9px 16px;font-weight:700;font-size:13px}.kpro .kh-a .p{background:#c99a3f;border-color:#c99a3f;color:#141007}
 .kk{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin-top:14px}
 .kk button,.kc{background:var(--s);border:1px solid var(--l);border-radius:16px;box-shadow:0 1px 2px #1018280d,0 8px 24px #1018280a}
 .kk button{text-align:left;padding:16px 18px;display:flex;flex-direction:column;gap:4px}.kk span{font-size:12px;font-weight:700;color:var(--m)}.kk b{font-size:30px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums}.kk small{font-size:11px;color:var(--m)}.kk .r b{color:#e5484d}
@@ -10882,7 +10980,7 @@ html:is([data-kt=dark],[data-kt=midnight],[data-kt=aero]) #kx-day.kpro{--s:#1520
 .ka{display:flex;gap:8px;margin-top:8px}.kpro .ka input{flex:1;min-width:0;border:1px solid var(--l);border-radius:10px;background:transparent;color:var(--t);padding:9px 12px;font-size:13px}.kpro .ka button{border:0;border-radius:10px;background:#1b2a47;color:#fff;padding:0 16px;font-weight:700}
 .kw{overflow-x:auto}#kx-day.kpro table{width:100%;min-width:680px;border-collapse:collapse;font-size:12px;background:transparent!important}#kx-day.kpro th{text-align:left;color:var(--m);background:transparent;font-size:11px;padding:8px}#kx-day.kpro td{padding:11px 8px;border-top:1px solid var(--l);color:var(--t)}.kpro tbody tr{cursor:pointer}.kpro tbody tr:hover{background:#94a3b814}.kpro td em{width:80px;vertical-align:middle}.kpro td em i{background:#10b981}
 .kpro :focus-visible{outline:2px solid #c99a3f;outline-offset:2px}
-@media(max-width:600px){.kh{padding:16px}.kh h2{font-size:20px}.kh img{width:52px;height:70px}}
+@media(max-width:600px){.kh-c svg{width:72px;height:72px}.kh{padding:16px}.kh h2{font-size:20px}.kh img{width:52px;height:70px}}
 </style>
 <script id="gsm-js">
 (function(){const sec=document.getElementById('section-fabric-inventory');if(!sec)return;
