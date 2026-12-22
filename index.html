@@ -1527,6 +1527,7 @@ body:not(.kour-authenticated) #kour-sidebar,body:not(.kour-authenticated) #kour-
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <label class="block text-[11px] font-bold text-slate-700 mb-1">Fabric & Material Spec</label>
+                            <div class="mb-2"><label class="block text-[11px] font-bold text-slate-700 mb-1">Fabric Gross</label><input type="text" id="sample-fabric-gross" placeholder="e.g. 0.598 KG" class="w-full border border-slate-300 rounded-lg p-2 text-xs"></div>
                             <textarea id="sample-fabric-spec" rows="2" placeholder="e.g. 100% Cotton 380 GSM Heavy French Terry..." class="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-2 focus:ring-indigo-500"></textarea>
                         </div>
                         <div>
@@ -4789,6 +4790,8 @@ function testFabricInventory() {
                     </div>
 
                     <div class="p-3 border-t border-slate-100 bg-slate-50 flex items-center justify-between text-xs">
+                        <button onclick="kourShareSample('${smp.id}')" class="text-indigo-700 font-semibold text-[11px]"><i class="fa-solid fa-share-nodes"></i> Share</button>
+                        <button onclick="kourShareSample('${smp.id}', true)" class="text-slate-500 text-[11px]">Stop link</button>
                         <button onclick="printSampleSpecSheet('${smp.id}')" class="text-slate-600 hover:text-indigo-600 font-semibold flex items-center gap-1 text-[11px]">
                             <i class="fa-solid fa-print"></i> Print Spec Sheet
                         </button>
@@ -4912,6 +4915,7 @@ function testFabricInventory() {
                     { const dd = document.getElementById('sample-delivered-date'); if (dd) dd.value = toISODate(smp.deliveredDate) || ''; if (window.kourSampleSyncDelivered) window.kourSampleSyncDelivered(); }
                     document.getElementById('sample-colorway').value = smp.colorway || '';
                     document.getElementById('sample-fabric-spec').value = smp.fabricSpec || '';
+                    document.getElementById('sample-fabric-gross').value = smp.fabricGross || '';
                     document.getElementById('sample-pattern-notes').value = smp.patternNotes || '';
                     document.getElementById('sample-quality-department-note').value = smp.qualityDepartmentNote || '';
 
@@ -5028,6 +5032,7 @@ function testFabricInventory() {
                 deliveredDate: document.getElementById('sample-delivered-date')?.value || '',
                 colorway: document.getElementById('sample-colorway')?.value || '',
                 fabricSpec: document.getElementById('sample-fabric-spec')?.value || '',
+                fabricGross: document.getElementById('sample-fabric-gross')?.value || '',
                 patternNotes: document.getElementById('sample-pattern-notes')?.value || '',
                 qualityDepartmentNote: document.getElementById('sample-quality-department-note')?.value || '',
                 images: Array.isArray(currentSampleImages) ? currentSampleImages.slice() : [],
@@ -6489,7 +6494,7 @@ function testFabricInventory() {
                         styleName: String(row[2] || ''), buyer: String(row[3] || ''),
                         season: String(row[4] || ''), sampleType: String(row[5] || ''),
                         status: String(row[6] || ''), targetDate: toISODate(row[7]), deliveredDate: toISODate(row[18]),
-                        colorway: String(row[8] || ''), fabricSpec: String(row[9] || ''),
+                        colorway: String(row[8] || ''), fabricSpec: String(row[9] || ''), fabricGross: String(row[17] || ''),
                         patternNotes: String(row[10] || ''), images: Array.isArray(imgs) ? imgs : [],
                         revisions: Array.isArray(revs) ? revs : [],
                         specChart: Array.isArray(chart) ? chart : [],
@@ -12141,5 +12146,47 @@ document.addEventListener('keydown',e=>{if(!loggedIn())return;const mod=e.ctrlKe
 })();
 </script>
 
+<script>
+async function kourShareSample(id, off) {
+  if (off && !confirm('Turn off the share link for this sample?')) return;
+  try {
+    const r = await window.kourApi(off ? 'SAMPLE_SHARE_OFF' : 'SAMPLE_SHARE_CREATE', { id: id });
+    if (r.status !== 'SUCCESS' || (!off && !r.token)) throw new Error(r.message || 'Update the Apps Script deployment first.');
+    if (off) return alert('Share link turned off.');
+    const url = syncUrl + '?share=' + r.token;
+    kourShareBox(url, id);
+  } catch (e) { alert('Share link failed: ' + e.message); }
+}
+</script>
+<script>
+function kourShareBox(url, id) {
+  const s = samples.find(x => String(x.id) === String(id)) || {};
+  const title = 'Sample: ' + (s.styleName || '') + ' ' + (s.sampleRefNo || '');
+  const text = title + '\n' + url;
+  const old = document.getElementById('kour-share-box'); if (old) old.remove();
+  const box = document.createElement('div'); box.id = 'kour-share-box';
+  box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(10,30,45,.6);display:flex;align-items:center;justify-content:center;padding:16px';
+  const b = 'display:block;width:100%;margin-top:8px;padding:11px;border:0;border-radius:8px;color:#fff;font-weight:700;text-align:center;cursor:pointer;background:';
+  box.innerHTML = '<div style="background:#fff;color:#172b3a;border-radius:14px;padding:18px;width:100%;max-width:360px"><b>Share sample</b><div id="ks-title" style="font-size:12px;margin:4px 0 8px"></div>'
+    + '<input id="ks-url" readonly style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;font-size:12px">'
+    + '<button id="ks-copy" style="' + b + '#0f4c6e">Copy link</button>'
+    + '<a id="ks-wa" target="_blank" rel="noopener" style="' + b + '#128c4a">WhatsApp</a>'
+    + '<a id="ks-mail" target="_blank" rel="noopener" style="' + b + '#b3261e">Email (Gmail)</a>'
+    + '<button id="ks-more" style="' + b + '#6d28d9">More options</button>'
+    + '<button id="ks-close" style="' + b + '#64748b">Close</button></div>';
+  document.body.appendChild(box);
+  const q = i => box.querySelector('#ks-' + i);
+  q('title').textContent = title; q('url').value = url;
+  q('wa').href = 'https://wa.me/?text=' + encodeURIComponent(text);
+  q('mail').href = 'https://mail.google.com/mail/?view=cm&fs=1&su=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(text);
+  q('copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(url); } catch (e) { q('url').select(); if (!document.execCommand('copy')) return; }
+    q('copy').textContent = 'Link copied';
+  };
+  if (navigator.share) q('more').onclick = () => navigator.share({ title: title, url: url }).catch(() => {});
+  else q('more').remove();
+  q('close').onclick = () => box.remove();
+}
+</script>
 </body>
 </html>
