@@ -4790,6 +4790,7 @@ function testFabricInventory() {
                     </div>
 
                     <div class="p-3 border-t border-slate-100 bg-slate-50 flex items-center justify-between text-xs">
+                        ${(smp.revisions || []).some(v => String(v.note || '').startsWith('Boss:')) ? `<span class="text-[10px] font-bold text-white bg-red-600 rounded-full px-2 py-1">${String((smp.revisions || []).filter(v => String(v.note || '').startsWith('Boss:')).pop().note).startsWith('Boss: Approved') ? 'Boss approved' : 'Boss commented'}</span>` : ''}
                         <button onclick="kourShareSample('${smp.id}')" class="text-indigo-700 font-semibold text-[11px]"><i class="fa-solid fa-share-nodes"></i> Share</button>
                         <button onclick="kourShareSample('${smp.id}', true)" class="text-slate-500 text-[11px]">Stop link</button>
                         <button onclick="printSampleSpecSheet('${smp.id}')" class="text-slate-600 hover:text-indigo-600 font-semibold flex items-center gap-1 text-[11px]">
@@ -6074,6 +6075,10 @@ function testFabricInventory() {
                 });
                 return true;
             }
+            if (printConfig.qr === undefined) {
+                kourSampleQR(sampleId).then(qr => printSampleSpecSheet(sampleId, null, outputUnit, {...printConfig, qr}));
+                return true;
+            }
             const printFrame = kourPrintHtmlInPage('Sample POM - '+(smp.styleName||''), '<!doctype html><html><head><meta charset="UTF-8"><title>Sample POM</title></head><body></body></html>');
             const win = printFrame.contentWindow;
 
@@ -6166,7 +6171,8 @@ function testFabricInventory() {
                 const printSizes = Array.isArray(version.visibleSizes) ? version.visibleSizes : (Array.isArray(smp.specVisibleSizes) ? smp.specVisibleSizes : [...SIZES,...(smp.specSizes||[])]);
                 return `
                     <div class="sheet ${index > 0 ? 'page-break' : ''}">
-                        <div class="header print-section-1">
+                        <div class="header print-section-1" style="position:relative;min-height:105px;padding-left:105px;padding-right:105px">
+                            ${printConfig.qr ? `<div style="position:absolute;right:0;top:0;text-align:center;font-size:9px;font-weight:bold"><img src="${printConfig.qr}" style="width:95px;height:95px;display:block">Scan to comment</div>` : ''}
                             <h1>GARMENT TECH SPEC SHEET</h1>
                             <div class="company">APPAREL PRODUCTION PRO</div>
                             <div class="sub">Sample Development & Measurement Specification</div>
@@ -12186,6 +12192,21 @@ function kourShareBox(url, id) {
   if (navigator.share) q('more').onclick = () => navigator.share({ title: title, url: url }).catch(() => {});
   else q('more').remove();
   q('close').onclick = () => box.remove();
+}
+</script>
+<script>
+async function kourSampleQR(id) {
+  try {
+    const r = await window.kourApi('SAMPLE_SHARE_CREATE', { id: id });
+    if (r.status !== 'SUCCESS' || !r.token) throw new Error(r.message || 'No link returned');
+    if (!window.QRCode) await new Promise((ok, bad) => {
+      const t = document.createElement('script'); t.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
+      t.onload = ok; t.onerror = () => bad(new Error('QR library did not load')); document.head.appendChild(t);
+    });
+    const d = document.createElement('div');
+    new QRCode(d, { text: syncUrl + '?share=' + r.token + '&boss=1', width: 360, height: 360, correctLevel: QRCode.CorrectLevel.M });
+    return d.querySelector('canvas').toDataURL('image/png');
+  } catch (e) { alert('Printing without QR code: ' + e.message); return ''; }
 }
 </script>
 </body>
