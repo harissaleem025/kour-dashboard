@@ -6425,7 +6425,17 @@ function testFabricInventory() {
             showAlert("Combined Google Apps Script copied to clipboard!");
         }
 
+        function kourBossSeen(revs) {
+            let seen = window.kourBossSeenList;
+            if (!seen) { try { seen = JSON.parse(localStorage.getItem('kourBossSeen') || '[]'); } catch (e) { seen = []; } }
+            (revs || []).forEach(v => { if (v && v.bossId && !seen.includes(v.bossId)) seen.push(v.bossId); });
+            window.kourBossSeenList = seen;
+            try { localStorage.setItem('kourBossSeen', JSON.stringify(seen)); } catch (e) {}
+            return seen;
+        }
+
         async function syncSampleToGoogleSheets(action, sampleData) {
+            if (action === 'UPSERT_SAMPLE') sampleData = { ...sampleData, bossSeen: kourBossSeen([]) };
             if (!syncUrl) {
                 showAlert('Sample saved in this browser only. Connect Google Sheets in Settings to sync it.', true);
                 return false;
@@ -6489,6 +6499,7 @@ function testFabricInventory() {
                     if (!row || !row[0]) continue;
                     const imgs = parseJSONCell(row[11], []);
                     const revs = parseJSONCell(row[12], []);
+                    kourBossSeen(Array.isArray(revs) ? revs : []);
                     const chart = parseJSONCell(row[13], []);
                     // Column O (index 14) stores the full REV history JSON.
                     // Older rows may have no value in this column, so retain legacy chart data.
