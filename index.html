@@ -11159,6 +11159,37 @@ function kourGradeValue(known,i,pct){
  $('gr-paste').addEventListener('input',()=>{const t=$('gr-paste').value;if(/\b(cm|cms|centimet(er|re)s?)\b/i.test(t))set('CM');else if(/\b(inch|inches)\b/i.test(t))set('INCH');});
 })();
 </script>
+<script id="grade-manual-js">
+(function(){
+ const $=i=>document.getElementById(i), paste=$('gr-paste'); if(!paste)return;
+ const b='border border-slate-300 rounded-lg px-3 py-2 text-xs font-bold mr-1 mb-1';
+ paste.insertAdjacentHTML('beforebegin','<button type="button" id="gm-open" class="'+b+'">✍️ Type POM manually</button><div id="gm-box" style="display:none" class="border border-indigo-200 rounded-xl p-2 my-2"><p class="text-xs mb-1">Tick your sizes below first, then type the values you have.</p><div id="gm-table" class="overflow-x-auto"></div>'
+  +'<button type="button" id="gm-row" class="'+b+'">+ Add POM row</button><button type="button" id="gm-use" class="'+b+' bg-indigo-700 text-white">Use these values</button></div>');
+ let rows=[{pom:'Chest',v:{}},{pom:'Length',v:{}},{pom:'Shoulder',v:{}},{pom:'Sleeve Length',v:{}}];
+ const sizes=()=>$('gr-sizes').value.split(',').map(s=>s.trim()).filter(Boolean);
+ function cell(value,hint,width,save){const td=document.createElement('td'),i=document.createElement('input');i.value=value;i.placeholder=hint;i.style.width=width;i.className='border border-slate-300 rounded p-2 text-xs bg-white text-slate-900';i.oninput=()=>save(i.value.replace(/[|]/g,''));td.appendChild(i);return td;}
+ function draw(){
+  const t=document.createElement('table'),head=t.insertRow();
+  ['POM',...sizes(),''].forEach(x=>{const th=document.createElement('th');th.textContent=x;th.className='text-xs p-1';head.appendChild(th);});
+  rows.forEach((r,n)=>{const tr=t.insertRow();tr.appendChild(cell(r.pom,'POM name','130px',v=>r.pom=v));
+   sizes().forEach(s=>tr.appendChild(cell(r.v[s]||'','-','64px',v=>r.v[s]=v)));
+   const x=document.createElement('button');x.type='button';x.textContent='✕';x.className='text-red-600 px-2';x.onclick=()=>{rows.splice(n,1);draw();};tr.insertCell().appendChild(x);});
+  $('gm-table').replaceChildren(t);
+ }
+ $('gm-open').onclick=()=>{const box=$('gm-box');box.style.display=box.style.display==='none'?'block':'none';draw();};
+ $('gm-row').onclick=()=>{rows.push({pom:'',v:{}});draw();};
+ // redraw the columns when sizes are ticked or changed
+ ['gr-chips','gr-groups','gr-add'].forEach(i=>$(i).addEventListener('click',()=>setTimeout(draw,0)));
+ $('gr-clear').addEventListener('click',()=>{rows.forEach(r=>r.v={});draw();});
+ $('gm-use').onclick=()=>{
+  const used=sizes().filter(s=>rows.some(r=>r.pom.trim()&&(r.v[s]||'').trim()));
+  if(!used.length){alert('Type at least one POM name and value.');return;}
+  paste.value=['Measurement | '+used.join(' | ')+' |',...rows.filter(r=>r.pom.trim()&&used.some(s=>(r.v[s]||'').trim())).map(r=>r.pom.trim()+' | '+used.map(s=>(r.v[s]||'').trim()).join(' | ')+' |')].join('\n');
+  paste.dispatchEvent(new Event('input'));
+  $('gr-go').click();
+ };
+})();
+</script>
 
 
 <style id="gsm-css">
