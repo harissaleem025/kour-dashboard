@@ -11071,6 +11071,7 @@ html[data-km="0"] .wx *,html[data-km="0"] .wx{animation:none!important}@media(pr
  const $=i=>document.getElementById(i);
  let table='';
  sec.querySelectorAll('[data-pct]').forEach(x=>x.onclick=()=>{$('gr-pct').value=x.dataset.pct;});
+ $('gr-paste').addEventListener('input',()=>{table='';$('gr-out').textContent='';});
  $('gr-go').onclick=()=>{
   table='';
   try{
@@ -11089,7 +11090,7 @@ html[data-km="0"] .wx *,html[data-km="0"] .wx{animation:none!important}@media(pr
      return '<td'+(own?' class="given"':'')+'>'+(own?esc(kourPomValue(row,s,'target')):+(Math.round(v/step)*step).toFixed(3))+'</td>';
     }).join('')+'</tr>';
    }).join('');
-   table='<style>.gr{border-collapse:collapse;width:100%}.gr th,.gr td{border:1px solid #94a3b8;padding:5px 8px;text-align:center}.gr td:first-child{text-align:left}.gr .given{background:#e0f2fe;font-weight:700}</style><table class="gr"><tr><th>Measurement'+(parsed.unit?' ('+esc(parsed.unit)+')':'')+'</th>'+sizes.map(s=>'<th>'+esc(s)+'</th>').join('')+'</tr>'+rows+'</table>';
+   table='<style>.gr{border-collapse:collapse;width:100%}.gr th,.gr td{border:1px solid #94a3b8;padding:5px 8px;text-align:center}.gr td:first-child{text-align:left}.gr .given{background:#e0f2fe;font-weight:700}</style><table class="gr"><tr><th>Measurement'+' ('+$('gr-unit').value+')'+'</th>'+sizes.map(s=>'<th>'+esc(s)+'</th>').join('')+'</tr>'+rows+'</table>';
    $('gr-out').innerHTML=table+'<p class="mt-2">Blue = your pasted values.'+(blank?' Enter a grade % to fill the empty cells.':'')+'</p>';
   }catch(e){$('gr-out').textContent=e.message;}
  };
@@ -11118,6 +11119,47 @@ function kourGradeValue(known,i,pct){
  return lo?line(known[known.length-2],lo):line(hi,known[1]);
 }
 </script>
+<script id="grade-easy-js">
+(function(){
+ const $=i=>document.getElementById(i), list=$('gr-sizes'); if(!list)return;
+ const groups={'Letters':['XXS','XS','S','M','L','XL','2XL','3XL','4XL','5XL'],'Kids age':['2-3','3-4','4-5','5-6','6-7','7-8','8-9','9-10','11-12','13-14'],'Numbers':['26','28','30','32','34','36','38','40','42','44']};
+ let sizes=[...groups.Letters], on=new Set(['S','M','L','XL']), found=[];
+ const btn='border rounded-lg px-3 py-2 text-xs font-bold mr-1 mb-1 ';
+ list.parentElement.style.display='none';
+ list.parentElement.insertAdjacentHTML('beforebegin','<div class="mb-2"><div id="gr-found" class="text-xs font-bold text-emerald-700 mb-2"></div><b class="text-xs">Tap the sizes you need</b><div id="gr-groups" class="my-1"></div><div id="gr-chips"></div>'
+  +'<input id="gr-new" class="border border-slate-300 rounded-lg p-2 text-xs w-32 bg-white text-slate-900" placeholder="Other size"> <button type="button" id="gr-add" class="'+btn+'border-slate-300">Add</button> <button type="button" id="gr-clear" class="'+btn+'border-slate-300">Start again</button></div>');
+ const same=(a,b)=>sizeKey(a)===sizeKey(b), has=s=>sizes.find(z=>same(z,s));
+ function draw(){
+  $('gr-groups').innerHTML=Object.keys(groups).map(g=>'<button type="button" data-g="'+g+'" class="'+btn+'border-indigo-300 text-indigo-800">'+g+'</button>').join('');
+  $('gr-chips').innerHTML='';
+  sizes.forEach(s=>{const b=document.createElement('button');b.type='button';b.textContent=(on.has(s)?'✓ ':'')+s;b.className=btn+(on.has(s)?'bg-indigo-700 text-white border-indigo-700':'border-slate-300');
+   b.onclick=()=>{on.has(s)?on.delete(s):on.add(s);draw();};$('gr-chips').appendChild(b);});
+  list.value=sizes.filter(s=>on.has(s)).join(', ');
+ }
+ function add(s){if(!s)return;if(!has(s))sizes.push(s);on.add(has(s));}
+ $('gr-groups').onclick=e=>{const g=e.target.dataset.g;if(!g)return;sizes=[...groups[g]];on=new Set();found.forEach(add);draw();};
+ $('gr-add').onclick=()=>{add($('gr-new').value.trim().replace(/,/g,''));$('gr-new').value='';draw();};
+ $('gr-paste').addEventListener('input',()=>{
+  try{found=parsePOMClipboardText($('gr-paste').value).sizes||[];}catch(e){found=[];}
+  if(found.length){const g=Object.values(groups).find(l=>found.every(f=>l.some(z=>same(z,f))));if(g&&!found.every(has)){sizes=[...g];on=new Set();}found.forEach(add);}
+  $('gr-found').textContent=found.length?'✓ Found in your spec: '+found.join(', '):($('gr-paste').value.trim()?'No size headings found yet.':'');
+  draw();
+ });
+ $('gr-clear').onclick=()=>{$('gr-paste').value='';$('gr-pct').value='';$('gr-found').textContent='';found=[];sizes=[...groups.Letters];on=new Set(['S','M','L','XL']);$('gr-paste').dispatchEvent(new Event('input'));$('gr-out').textContent='Cleared. Paste a new spec.';};
+ draw();
+})();
+</script>
+<script id="grade-unit-js">
+(function(){
+ const $=i=>document.getElementById(i), round=$('gr-round'); if(!round)return;
+ round.parentElement.insertAdjacentHTML('beforebegin','<label class="text-xs font-bold">Unit of your spec<select id="gr-unit" class="w-full border border-slate-300 rounded-lg p-2 text-xs mt-1 mb-2 bg-white text-slate-900"><option value="INCH">Inch</option><option value="CM">CM</option></select></label>');
+ const options={INCH:[['0.25','¼ inch'],['0.125','⅛ inch'],['0.01','2 decimals']],CM:[['0.5','0.5 cm'],['0.1','0.1 cm (1 mm)'],['1','1 cm']]};
+ function set(u){$('gr-unit').value=u;round.innerHTML=options[u].map(o=>'<option value="'+o[0]+'">'+o[1]+'</option>').join('');$('gr-out').textContent='';}
+ $('gr-unit').onchange=e=>set(e.target.value);
+ $('gr-paste').addEventListener('input',()=>{const t=$('gr-paste').value;if(/\b(cm|cms|centimet(er|re)s?)\b/i.test(t))set('CM');else if(/\b(inch|inches)\b/i.test(t))set('INCH');});
+})();
+</script>
+
 
 <style id="gsm-css">
 #gsm-calc{--s:#fff;--t:#101828;--m:#667085;--l:#d9dfe8;background:var(--s);color:var(--t);border:1px solid var(--l);border-top:3px solid #c99a3f;border-radius:16px;padding:18px 20px;margin-bottom:16px;font-family:Manrope,sans-serif}
